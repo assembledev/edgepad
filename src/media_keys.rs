@@ -54,9 +54,9 @@ impl MediaKeys {
                 .build().map_err(|e| format!("create media keyboard: {e}"))?);
         }
         let dev = self.device.as_mut().expect("initialized keyboard");
-        dev.emit(&[InputEvent::new(EventType::KEY, key.0, 1)])
+        dev.emit(&[InputEvent::new(EventType::KEY.0, key.0, 1)])
             .map_err(|e| format!("key down: {e}"))?;
-        dev.emit(&[InputEvent::new(EventType::KEY, key.0, 0)])
+        dev.emit(&[InputEvent::new(EventType::KEY.0, key.0, 0)])
             .map_err(|e| format!("key up: {e}"))
     }
 }
