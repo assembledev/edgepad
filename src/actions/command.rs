@@ -1,11 +1,12 @@
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Arc,
+    Arc, Mutex,
 };
 
 use crate::core::{
     Gesture, GestureDirection, SliderDirection, SliderEnd, SliderEndKind, SliderStep, Zone,
 };
+use crate::media_keys::{MediaKey, MediaKeys};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ActionCommandStatus {
@@ -50,7 +51,24 @@ impl ActionShutdownToken {
 #[derive(Debug)]
 pub(super) struct ActionCommand {
     pub source: ActionSource,
-    pub argv: Vec<String>,
+    pub action: QueuedAction,
+}
+
+pub(super) type KeyboardHandle = Arc<Mutex<MediaKeys>>;
+
+#[derive(Debug, Clone)]
+pub(super) enum QueuedAction {
+    Command(Vec<String>),
+    Key {
+        key: MediaKey,
+        keyboard: KeyboardHandle,
+    },
+}
+
+impl QueuedAction {
+    pub fn is_key(&self) -> bool {
+        matches!(self, Self::Key { .. })
+    }
 }
 
 #[derive(Debug, Clone, Copy)]

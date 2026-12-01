@@ -12,13 +12,14 @@ use super::validation::{
     validate_tap_max_duration_ms, validate_tap_min_duration_ms,
 };
 use super::{
-    CommandActionConfig, DeviceConfig, EdgeWidthOverrides, EdgepadConfig, GestureActionConfig,
-    GestureBindingConfig, SliderBindingConfig, DEFAULT_SLIDER_STEP,
+    ActionConfig, DeviceConfig, EdgeWidthOverrides, EdgepadConfig, GestureBindingConfig,
+    SliderBindingConfig, DEFAULT_SLIDER_STEP,
 };
 
 mod schema;
 use schema::{
-    RawCommandOrKey, RawEdgepadConfig, RawGestureActionConfig, RawGestureBindingConfig, RawSliderBindingConfig,
+    RawCommandOrKey, RawEdgepadConfig, RawGestureActionConfig, RawGestureBindingConfig,
+    RawSliderBindingConfig,
 };
 
 impl EdgepadConfig {
@@ -183,7 +184,7 @@ impl GestureBindingConfig {
                 label
             )
         })?;
-        let action = GestureActionConfig::from_raw(index, raw.action)?;
+        let action = ActionConfig::from_raw(index, raw.action)?;
 
         Ok(Self {
             zone,
@@ -193,19 +194,19 @@ impl GestureBindingConfig {
     }
 }
 
-impl GestureActionConfig {
+impl ActionConfig {
     fn from_raw(index: usize, raw: RawGestureActionConfig) -> Result<Self, String> {
         match raw {
             RawGestureActionConfig::Command(argv) => {
                 Self::command(argv).map_err(|err| format!("{}.action: {err}", gesture_label(index)))
             }
-            RawGestureActionConfig::Key { key } => {
-                let argv = crate::media_keys::native_key_argv(&key)
+            RawGestureActionConfig::Key(raw) => {
+                let key = crate::media_keys::MediaKey::parse(&raw.key)
                     .map_err(|err| format!("{}.action: {err}", gesture_label(index)))?;
-                Ok(Self::Command { argv })
+                Ok(Self::Key { key })
             }
-            RawGestureActionConfig::Log { log: true } => Ok(Self::Log),
-            RawGestureActionConfig::Log { log: false } => {
+            RawGestureActionConfig::Log(raw) if raw.log => Ok(Self::Log),
+            RawGestureActionConfig::Log(_) => {
                 Err(format!("{}.action.log must be true", gesture_label(index)))
             }
         }
@@ -265,18 +266,19 @@ fn parse_required_slider_action(
     label: &str,
     direction: &str,
     raw: Option<RawCommandOrKey>,
-) -> Result<CommandActionConfig, String> {
+) -> Result<ActionConfig, String> {
     let raw = raw.ok_or_else(|| format!("{label}.{direction} is required"))?;
     parse_command_or_key(raw, &format!("{label}.{direction}"))
 }
 
-fn parse_command_or_key(raw: RawCommandOrKey, label: &str) -> Result<CommandActionConfig, String> {
-    let argv = match raw {
-        RawCommandOrKey::Command(argv) => argv,
-        RawCommandOrKey::Key { key } => crate::media_keys::native_key_argv(&key)
-            .map_err(|err| format!("{label}: {err}"))?,
-    };
-    CommandActionConfig::new(argv).map_err(|err| format!("{label}: {err}"))
+fn parse_command_or_key(raw: RawCommandOrKey, label: &str) -> Result<ActionConfig, String> {
+    match raw {
+        RawCommandOrKey::Command(argv) => ActionConfig::command(argv),
+        RawCommandOrKey::Key(raw) => {
+            crate::media_keys::MediaKey::parse(&raw.key).map(|key| ActionConfig::Key { key })
+        }
+    }
+    .map_err(|err| format!("{label}: {err}"))
 }
 
 fn reject_slider_action(

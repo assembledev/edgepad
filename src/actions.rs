@@ -1,11 +1,18 @@
-//! Run configured commands off the input thread.
+//! Run configured actions off the input thread.
 //!
-//! A single worker preserves command order. Its bounded queue drops new actions
+//! A single worker preserves action order. Its bounded queue drops new actions
 //! when full, so a slow command cannot block touchpad forwarding or grow an
 //! unlimited backlog of slider steps.
 
-use crate::config::{GestureActionConfig, GestureBindingConfig, SliderBindingConfig};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
+
+use crate::config::{
+    media_key_count, validate_slider_actions, ActionConfig, GestureActionConfig,
+    GestureBindingConfig, SliderBindingConfig,
+};
 use crate::core::{Gesture, SliderEnd, SliderEndKind, SliderStep, Zone};
+use crate::media_keys::{create_keyboard, MediaDeviceFactory, MediaKeys};
 use crate::proxy::GestureHandler;
 
 mod command;
@@ -19,7 +26,7 @@ pub use command::{ActionCommandRunner, ActionCommandStatus, ActionShutdownToken}
 pub use process::ProcessCommandRunner;
 pub use stats::ActionDispatcherStats;
 
-use command::ActionSource;
+use command::{ActionSource, KeyboardHandle, QueuedAction};
 use worker::{ActionWorker, QueuePermit};
 
 #[derive(Debug)]
@@ -27,8 +34,8 @@ struct SliderSession {
     zone: Zone,
     slot: i32,
     tracking_id: i32,
-    on_release: Option<Vec<String>>,
-    on_cancel: Option<Vec<String>>,
+    on_release: Option<QueuedAction>,
+    on_cancel: Option<QueuedAction>,
     terminal: Option<QueuePermit>,
 }
 
@@ -41,6 +48,7 @@ pub struct ActionDispatcher {
     worker: ActionWorker,
     sessions: Vec<SliderSession>,
     lifecycle_used: bool,
+    media: MediaLifecycle,
 }
 
 impl ActionDispatcher {
@@ -76,12 +84,34 @@ impl ActionDispatcher {
     where
         R: ActionCommandRunner,
     {
+        Self::with_runner_and_factory(
+            bindings,
+            sliders,
+            queue_capacity,
+            runner,
+            Arc::new(create_keyboard),
+            Duration::from_millis(100),
+        )
+    }
+
+    fn with_runner_and_factory<R: ActionCommandRunner>(
+        bindings: Vec<GestureBindingConfig>,
+        sliders: Vec<SliderBindingConfig>,
+        queue_capacity: usize,
+        runner: R,
+        factory: MediaDeviceFactory,
+        settle_delay: Duration,
+    ) -> Result<Self, String> {
+        validate_slider_actions(&sliders)?;
+        let mut media = MediaLifecycle::new(factory, settle_delay);
+        media.configure(media_key_count(&bindings, &sliders) != 0, false)?;
         Ok(Self {
             bindings,
             sliders,
             worker: ActionWorker::start(queue_capacity, runner)?,
             sessions: Vec::new(),
             lifecycle_used: false,
+            media,
         })
     }
 
@@ -105,9 +135,9 @@ impl ActionDispatcher {
                 self.worker.stats.increment_log_actions();
                 eprintln!("edgepad action log: {}", ActionSource::Gesture(gesture));
             }
-            GestureActionConfig::Command { argv } => {
+            action => {
                 self.worker
-                    .enqueue(ActionSource::Gesture(gesture), argv.clone());
+                    .enqueue(ActionSource::Gesture(gesture), self.media.action(action));
             }
         }
     }
@@ -146,12 +176,14 @@ impl ActionDispatcher {
                     self.worker.reserve()
                 };
                 if !occupied && terminal.is_none() {
-                    self.worker.stats.increment_dropped_commands();
+                    self.worker
+                        .stats
+                        .increment_dropped(slider.action_for(step.direction).media_key().is_some());
                 }
                 if terminal.is_some()
                     && !self.worker.enqueue(
                         ActionSource::SliderStep(step),
-                        slider.action_for(step.direction).argv.clone(),
+                        self.media.action(slider.action_for(step.direction)),
                     )
                 {
                     terminal = None;
@@ -161,8 +193,14 @@ impl ActionDispatcher {
                     zone: step.zone,
                     slot: step.slot,
                     tracking_id: step.tracking_id,
-                    on_release: slider.on_release.as_ref().map(|action| action.argv.clone()),
-                    on_cancel: slider.on_cancel.as_ref().map(|action| action.argv.clone()),
+                    on_release: slider
+                        .on_release
+                        .as_ref()
+                        .map(|action| self.media.action(action)),
+                    on_cancel: slider
+                        .on_cancel
+                        .as_ref()
+                        .map(|action| self.media.action(action)),
                     terminal,
                 });
                 return;
@@ -170,7 +208,7 @@ impl ActionDispatcher {
         }
         self.worker.enqueue(
             ActionSource::SliderStep(step),
-            slider.action_for(step.direction).argv.clone(),
+            self.media.action(slider.action_for(step.direction)),
         );
     }
 
@@ -187,9 +225,9 @@ impl ActionDispatcher {
             SliderEndKind::Release => session.on_release,
             SliderEndKind::Cancel => session.on_cancel,
         };
-        if let (Some(argv), Some(permit)) = (action, session.terminal) {
+        if let (Some(action), Some(permit)) = (action, session.terminal) {
             self.worker
-                .enqueue_reserved(ActionSource::SliderEnd(end), argv, permit);
+                .enqueue_reserved(ActionSource::SliderEnd(end), action, permit);
         }
     }
 
@@ -198,14 +236,23 @@ impl ActionDispatcher {
     }
 
     /// Replace bindings for future dispatches. Already queued commands keep
-    /// their original argv, so a reload does not reinterpret an earlier gesture.
+    /// their original action and keyboard handle across reload.
     pub fn reconfigure(
         &mut self,
         bindings: Vec<GestureBindingConfig>,
         sliders: Vec<SliderBindingConfig>,
-    ) {
+    ) -> Result<(), String> {
+        validate_slider_actions(&sliders)?;
+        self.media
+            .configure(media_key_count(&bindings, &sliders) != 0, true)?;
         self.bindings = bindings;
         self.sliders = sliders;
+        Ok(())
+    }
+
+    /// Called within the daemon startup retry loop, before grabbing the touchpad.
+    pub fn prepare_media_keyboard(&self) -> Result<(), String> {
+        self.media.prepare()
     }
 
     pub fn shutdown(mut self) -> ActionDispatcherStats {
@@ -221,6 +268,82 @@ impl ActionDispatcher {
             self.worker.drain();
         }
         self.worker.shutdown()
+    }
+}
+
+/// The active config, queued actions and outstanding slider hooks own refs to
+/// one keyboard. Removing the last binding releases the config's ref; older
+/// actions keep it alive until they finish. Only the worker emits key events.
+struct MediaLifecycle {
+    active: Option<KeyboardHandle>,
+    previous: Weak<Mutex<MediaKeys>>,
+    factory: MediaDeviceFactory,
+    settle_delay: Duration,
+}
+
+impl std::fmt::Debug for MediaLifecycle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MediaLifecycle")
+            .field("active", &self.active.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl MediaLifecycle {
+    fn new(factory: MediaDeviceFactory, settle_delay: Duration) -> Self {
+        Self {
+            active: None,
+            previous: Weak::new(),
+            factory,
+            settle_delay,
+        }
+    }
+
+    fn configure(&mut self, enabled: bool, prepare_now: bool) -> Result<(), String> {
+        if !enabled {
+            self.active = None;
+        } else if self.active.is_none() {
+            let keyboard = self.previous.upgrade().unwrap_or_else(|| {
+                Arc::new(Mutex::new(MediaKeys::new(
+                    self.factory.clone(),
+                    self.settle_delay,
+                )))
+            });
+            if prepare_now {
+                keyboard
+                    .lock()
+                    .map_err(|_| "media keyboard lock poisoned".to_string())?
+                    .prepare()?;
+            }
+            self.previous = Arc::downgrade(&keyboard);
+            self.active = Some(keyboard);
+        }
+        Ok(())
+    }
+
+    fn prepare(&self) -> Result<(), String> {
+        if let Some(keyboard) = &self.active {
+            keyboard
+                .lock()
+                .map_err(|_| "media keyboard lock poisoned".to_string())?
+                .prepare()?;
+        }
+        Ok(())
+    }
+
+    fn action(&self, action: &ActionConfig) -> QueuedAction {
+        match action {
+            ActionConfig::Command { argv } => QueuedAction::Command(argv.clone()),
+            ActionConfig::Key { key } => QueuedAction::Key {
+                key: *key,
+                keyboard: self
+                    .active
+                    .as_ref()
+                    .expect("native binding has a keyboard")
+                    .clone(),
+            },
+            ActionConfig::Log => unreachable!("log actions are handled before queueing"),
+        }
     }
 }
 

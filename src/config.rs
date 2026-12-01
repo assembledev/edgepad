@@ -17,8 +17,10 @@ mod parse;
 mod runtime;
 mod validation;
 
+pub(crate) use bindings::{media_key_count, validate_slider_actions};
 pub use bindings::{
-    CommandActionConfig, GestureActionConfig, GestureBindingConfig, SliderBindingConfig,
+    ActionConfig, CommandActionConfig, GestureActionConfig, GestureBindingConfig,
+    SliderBindingConfig,
 };
 pub use device::{DeviceConfig, DeviceResolveError};
 pub use validation::parse_edge_width;

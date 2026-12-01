@@ -1,13 +1,14 @@
-//! Bindings store action argv; the actions module owns execution and processes.
+//! Typed bindings describe actions; the actions module owns execution.
 //! Slider directions map onto negative/positive actions along the zone's axis.
 
 use crate::core::{Gesture, GestureDirection, SliderAxis, SliderDirection, Zone};
+use crate::media_keys::MediaKey;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GestureBindingConfig {
     pub zone: Zone,
     pub direction: GestureDirection,
-    pub action: GestureActionConfig,
+    pub action: ActionConfig,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -15,39 +16,89 @@ pub struct SliderBindingConfig {
     pub zone: Zone,
     pub axis: SliderAxis,
     pub step: f32,
-    pub negative: CommandActionConfig,
-    pub positive: CommandActionConfig,
-    pub on_release: Option<CommandActionConfig>,
-    pub on_cancel: Option<CommandActionConfig>,
+    pub negative: ActionConfig,
+    pub positive: ActionConfig,
+    pub on_release: Option<ActionConfig>,
+    pub on_cancel: Option<ActionConfig>,
 }
 
+/// Commands, native key presses, and diagnostic gesture logging.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CommandActionConfig {
-    pub argv: Vec<String>,
+pub enum ActionConfig {
+    Log,
+    Command { argv: Vec<String> },
+    Key { key: MediaKey },
 }
 
-impl CommandActionConfig {
+/// Compatibility names for the original public binding types.
+pub type GestureActionConfig = ActionConfig;
+pub type CommandActionConfig = ActionConfig;
+
+impl ActionConfig {
     pub fn new<I, S>(argv: I) -> Result<Self, String>
     where
         I: IntoIterator<Item = S>,
         S: Into<String>,
     {
-        let argv = argv.into_iter().map(Into::into).collect::<Vec<_>>();
-        if argv.is_empty() {
-            return Err("command action requires at least a program".to_string());
+        Self::command(argv)
+    }
+
+    pub fn command_argv(&self) -> Option<&[String]> {
+        match self {
+            Self::Command { argv } => Some(argv),
+            _ => None,
         }
-        Ok(Self { argv })
+    }
+
+    pub fn media_key(&self) -> Option<MediaKey> {
+        match self {
+            Self::Key { key } => Some(*key),
+            _ => None,
+        }
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum GestureActionConfig {
-    Log,
-    Command { argv: Vec<String> },
+pub(crate) fn validate_slider_actions(sliders: &[SliderBindingConfig]) -> Result<(), String> {
+    for slider in sliders {
+        if slider
+            .actions()
+            .any(|action| matches!(action, ActionConfig::Log))
+        {
+            return Err("slider actions must be commands or native keys".to_string());
+        }
+    }
+    Ok(())
+}
+
+/// Enumerate bindings including terminal slider hooks, without allocating.
+pub(crate) fn media_key_count(
+    gestures: &[GestureBindingConfig],
+    sliders: &[SliderBindingConfig],
+) -> usize {
+    gestures
+        .iter()
+        .filter(|binding| binding.action.media_key().is_some())
+        .count()
+        + sliders
+            .iter()
+            .flat_map(SliderBindingConfig::actions)
+            .filter(|action| action.media_key().is_some())
+            .count()
 }
 
 impl SliderBindingConfig {
-    pub fn action_for(&self, direction: SliderDirection) -> &CommandActionConfig {
+    fn actions(&self) -> impl Iterator<Item = &ActionConfig> {
+        [
+            Some(&self.negative),
+            Some(&self.positive),
+            self.on_release.as_ref(),
+            self.on_cancel.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+    }
+
+    pub fn action_for(&self, direction: SliderDirection) -> &ActionConfig {
         match direction {
             SliderDirection::Up | SliderDirection::Left => &self.negative,
             SliderDirection::Down | SliderDirection::Right => &self.positive,
@@ -72,7 +123,7 @@ impl GestureBindingConfig {
     }
 }
 
-impl GestureActionConfig {
+impl ActionConfig {
     pub fn command<I, S>(argv: I) -> Result<Self, String>
     where
         I: IntoIterator<Item = S>,

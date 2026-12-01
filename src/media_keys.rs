@@ -1,77 +1,208 @@
-//! Built-in media-key actions, emitted through a dedicated virtual keyboard.
+//! Native media-key actions through an independent uinput keyboard.
+use std::fmt;
+use std::io;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
 use evdev::{uinput::VirtualDevice, AttributeSet, EventType, InputEvent, KeyCode};
 
-pub const PREFIX: &str = "__edgepad_internal_key__";
+const SUPPORTED_KEYS: &[(&str, KeyCode)] = &[
+    ("KEY_VOLUMEUP", KeyCode::KEY_VOLUMEUP),
+    ("KEY_VOLUMEDOWN", KeyCode::KEY_VOLUMEDOWN),
+    ("KEY_MUTE", KeyCode::KEY_MUTE),
+    ("KEY_BRIGHTNESSUP", KeyCode::KEY_BRIGHTNESSUP),
+    ("KEY_BRIGHTNESSDOWN", KeyCode::KEY_BRIGHTNESSDOWN),
+    ("KEY_PLAYPAUSE", KeyCode::KEY_PLAYPAUSE),
+    ("KEY_NEXTSONG", KeyCode::KEY_NEXTSONG),
+    ("KEY_PREVIOUSSONG", KeyCode::KEY_PREVIOUSSONG),
+];
 
-pub fn key_code(name: &str) -> Option<KeyCode> {
-    Some(match name {
-        "KEY_VOLUMEUP" => KeyCode::KEY_VOLUMEUP,
-        "KEY_VOLUMEDOWN" => KeyCode::KEY_VOLUMEDOWN,
-        "KEY_MUTE" => KeyCode::KEY_MUTE,
-        "KEY_BRIGHTNESSUP" => KeyCode::KEY_BRIGHTNESSUP,
-        "KEY_BRIGHTNESSDOWN" => KeyCode::KEY_BRIGHTNESSDOWN,
-        "KEY_PLAYPAUSE" => KeyCode::KEY_PLAYPAUSE,
-        "KEY_NEXTSONG" => KeyCode::KEY_NEXTSONG,
-        "KEY_PREVIOUSSONG" => KeyCode::KEY_PREVIOUSSONG,
-        _ => return None,
-    })
-}
+/// Only explicitly supported multimedia keys can be constructed from TOML.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MediaKey(KeyCode);
 
-pub fn native_key_argv(name: &str) -> Result<Vec<String>, String> {
-    if key_code(name).is_none() {
-        return Err(format!("unsupported media key {name:?}"));
+impl MediaKey {
+    pub fn parse(name: &str) -> Result<Self, String> {
+        SUPPORTED_KEYS
+            .iter()
+            .find(|(candidate, _)| *candidate == name)
+            .map(|(_, code)| Self(*code))
+            .ok_or_else(|| format!("unsupported media key {name:?}"))
     }
-    Ok(vec![PREFIX.to_owned(), name.to_owned()])
-}
 
-pub fn key_action(argv: &[String]) -> Option<KeyCode> {
-    match argv {
-        [prefix, name] if prefix == PREFIX => key_code(name),
-        _ => None,
+    pub fn code(self) -> KeyCode {
+        self.0
+    }
+
+    pub fn name(self) -> &'static str {
+        SUPPORTED_KEYS
+            .iter()
+            .find(|(_, code)| *code == self.0)
+            .map(|(name, _)| *name)
+            .expect("validated media key")
     }
 }
 
-#[derive(Default)]
-pub struct MediaKeys {
-    device: Option<VirtualDevice>,
+pub(crate) trait MediaEventDevice: Send {
+    fn emit(&mut self, events: &[InputEvent]) -> io::Result<()>;
+}
+
+impl MediaEventDevice for VirtualDevice {
+    fn emit(&mut self, events: &[InputEvent]) -> io::Result<()> {
+        VirtualDevice::emit(self, events)
+    }
+}
+
+pub(crate) type MediaDeviceFactory =
+    Arc<dyn Fn() -> Result<Box<dyn MediaEventDevice>, String> + Send + Sync>;
+
+pub(crate) fn create_keyboard() -> Result<Box<dyn MediaEventDevice>, String> {
+    let mut keys = AttributeSet::<KeyCode>::new();
+    for &(_, code) in SUPPORTED_KEYS {
+        keys.insert(code);
+    }
+    let device = VirtualDevice::builder()
+        .map_err(|err| format!("open media keyboard uinput: {err}"))?
+        .name("edgepad media keys")
+        .with_keys(&keys)
+        .map_err(|err| format!("configure media keyboard: {err}"))?
+        .build()
+        .map_err(|err| format!("create media keyboard: {err}"))?;
+    Ok(Box::new(device))
+}
+
+pub(crate) struct MediaKeys {
+    device: Option<Box<dyn MediaEventDevice>>,
+    factory: MediaDeviceFactory,
+    ready_at: Option<Instant>,
+    settle_delay: Duration,
+}
+
+impl fmt::Debug for MediaKeys {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MediaKeys")
+            .field("device_open", &self.device.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 impl MediaKeys {
-    pub fn press(&mut self, key: KeyCode) -> Result<(), String> {
-        if self.device.is_none() {
-            let mut keys = AttributeSet::<KeyCode>::new();
-            for name in [
-                "KEY_VOLUMEUP", "KEY_VOLUMEDOWN", "KEY_MUTE",
-                "KEY_BRIGHTNESSUP", "KEY_BRIGHTNESSDOWN",
-                "KEY_PLAYPAUSE", "KEY_NEXTSONG", "KEY_PREVIOUSSONG",
-            ] {
-                keys.insert(key_code(name).expect("known key"));
-            }
-            self.device = Some(VirtualDevice::builder()
-                .map_err(|e| format!("open uinput: {e}"))?
-                .name("edgepad media keys")
-                .with_keys(&keys).map_err(|e| format!("configure uinput: {e}"))?
-                .build().map_err(|e| format!("create media keyboard: {e}"))?);
+    pub(crate) fn new(factory: MediaDeviceFactory, settle_delay: Duration) -> Self {
+        Self {
+            device: None,
+            factory,
+            ready_at: None,
+            settle_delay,
         }
-        let dev = self.device.as_mut().expect("initialized keyboard");
-        dev.emit(&[InputEvent::new(EventType::KEY.0, key.0, 1)])
-            .map_err(|e| format!("key down: {e}"))?;
-        dev.emit(&[InputEvent::new(EventType::KEY.0, key.0, 0)])
-            .map_err(|e| format!("key up: {e}"))
+    }
+
+    pub(crate) fn prepare(&mut self) -> Result<(), String> {
+        if self.device.is_none() {
+            self.device = Some((self.factory)()?);
+            self.ready_at = Some(Instant::now() + self.settle_delay);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn press(&mut self, key: MediaKey) -> Result<(), String> {
+        self.prepare()?;
+        // Give udev/libinput time to discover a newly created device. This is
+        // a bounded best effort, not a compositor readiness handshake.
+        if let Some(ready_at) = self.ready_at.take() {
+            thread::sleep(ready_at.saturating_duration_since(Instant::now()));
+        }
+        let device = self.device.as_mut().expect("prepared media keyboard");
+        let down = InputEvent::new(EventType::KEY.0, key.code().0, 1);
+        let up = InputEvent::new(EventType::KEY.0, key.code().0, 0);
+        // Each emit ends in SYN_REPORT. Attempt release even if pressing
+        // failed, since a partial write might have delivered the down event.
+        let result = device
+            .emit(&[down])
+            .map_err(|err| format!("key down: {err}"))
+            .and_then(|()| device.emit(&[up]).map_err(|err| format!("key up: {err}")));
+        if result.is_err() {
+            let _ = device.emit(&[up]);
+            // Do not replay a possibly delivered key. Closing the device
+            // removes its pressed state; the next action creates a fresh one.
+            self.device = None;
+            self.ready_at = None;
+        }
+        result
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
+
     #[test]
     fn media_key_names_are_validated() {
-        for key in ["KEY_VOLUMEUP", "KEY_VOLUMEDOWN", "KEY_MUTE",
-            "KEY_BRIGHTNESSUP", "KEY_BRIGHTNESSDOWN", "KEY_PLAYPAUSE",
-            "KEY_NEXTSONG", "KEY_PREVIOUSSONG"] {
-            let argv = native_key_argv(key).unwrap();
-            assert_eq!(key_action(&argv), key_code(key));
+        for &(name, code) in SUPPORTED_KEYS {
+            let key = MediaKey::parse(name).unwrap();
+            assert_eq!(key.0, code);
+            assert_eq!(key.name(), name);
         }
-        assert!(native_key_argv("KEY_A").is_err());
+        assert!(MediaKey::parse("KEY_A").is_err());
+    }
+
+    struct Recorder {
+        events: Arc<Mutex<Vec<(u16, u16, i32)>>>,
+        fail_release: bool,
+    }
+
+    impl MediaEventDevice for Recorder {
+        fn emit(&mut self, events: &[InputEvent]) -> io::Result<()> {
+            assert_eq!(events.len(), 1);
+            let event = events[0];
+            self.events
+                .lock()
+                .unwrap()
+                .push((event.event_type().0, event.code(), event.value()));
+            if event.value() == 0 && self.fail_release {
+                self.fail_release = false;
+                return Err(io::Error::other("injected release failure"));
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn key_press_releases_and_recreates_after_error_without_replaying() {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let created = Arc::new(AtomicUsize::new(0));
+        let factory: MediaDeviceFactory = Arc::new({
+            let events = events.clone();
+            let created = created.clone();
+            move || -> Result<Box<dyn MediaEventDevice>, String> {
+                Ok(Box::new(Recorder {
+                    events: events.clone(),
+                    fail_release: created.fetch_add(1, Ordering::SeqCst) == 0,
+                }))
+            }
+        });
+        let mut keys = MediaKeys::new(factory, Duration::ZERO);
+        keys.prepare().unwrap();
+        assert_eq!(created.load(Ordering::SeqCst), 1);
+        let key = MediaKey::parse("KEY_VOLUMEUP").unwrap();
+        assert!(keys.press(key).is_err());
+        assert!(keys.device.is_none());
+        keys.press(key).unwrap();
+        keys.press(key).unwrap();
+        assert_eq!(created.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            *events.lock().unwrap(),
+            [1, 0, 0, 1, 0, 1, 0].map(|value| (EventType::KEY.0, key.code().0, value))
+        );
+    }
+
+    #[test]
+    #[ignore = "requires /dev/uinput and permission to create a virtual keyboard"]
+    fn live_media_keyboard_can_emit_key_press() {
+        let mut keys = MediaKeys::new(Arc::new(create_keyboard), Duration::from_millis(100));
+        keys.prepare().unwrap();
+        keys.press(MediaKey::parse("KEY_MUTE").unwrap()).unwrap();
     }
 }

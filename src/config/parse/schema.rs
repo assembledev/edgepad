@@ -36,15 +36,15 @@ pub(super) struct RawGestureBindingConfig {
 #[serde(untagged)]
 pub(super) enum RawGestureActionConfig {
     Command(Vec<String>),
-    Log { log: bool },
-    Key { key: String },
+    Log(RawLogAction),
+    Key(RawKeyAction),
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
 pub(super) enum RawCommandOrKey {
     Command(Vec<String>),
-    Key { key: String },
+    Key(RawKeyAction),
 }
 
 #[derive(Debug, Deserialize)]
@@ -58,4 +58,16 @@ pub(super) struct RawSliderBindingConfig {
     pub(super) right: Option<RawCommandOrKey>,
     pub(super) on_release: Option<RawCommandOrKey>,
     pub(super) on_cancel: Option<RawCommandOrKey>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawLogAction {
+    pub(super) log: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawKeyAction {
+    pub(super) key: String,
 }

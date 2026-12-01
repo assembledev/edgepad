@@ -186,14 +186,16 @@ fn reconfigure_replaces_gesture_and_slider_lookups_without_restarting_worker() {
     .expect("dispatcher should start");
 
     dispatcher.dispatch_gesture(gesture(Zone::Right, GestureDirection::Down));
-    dispatcher.reconfigure(
-        vec![binding(
-            Zone::Right,
-            GestureDirection::Down,
-            GestureActionConfig::Log,
-        )],
-        Vec::new(),
-    );
+    dispatcher
+        .reconfigure(
+            vec![binding(
+                Zone::Right,
+                GestureDirection::Down,
+                GestureActionConfig::Log,
+            )],
+            Vec::new(),
+        )
+        .unwrap();
     dispatcher.dispatch_gesture(gesture(Zone::Right, GestureDirection::Down));
     let stats = dispatcher.shutdown();
 
@@ -238,3 +240,6 @@ mod lifecycle;
 
 #[path = "tests/queue.rs"]
 mod queue;
+
+#[path = "tests/media.rs"]
+mod media;

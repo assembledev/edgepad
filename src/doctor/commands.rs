@@ -5,7 +5,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use crate::config::{EdgepadConfig, GestureActionConfig};
+use crate::config::{ActionConfig, EdgepadConfig};
 use crate::core::{GestureDirection, SliderAxis, SliderDirection, Zone};
 
 use super::labels::{direction_name, slider_direction_name, zone_name};
@@ -24,18 +24,36 @@ fn check_with_path(config: &EdgepadConfig, search_path: Option<&OsStr>) -> Vec<D
         .map(|(program, bindings)| (action_program_name(&program), program, bindings))
         .collect::<Vec<_>>();
     usages.sort_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
-    if usages.is_empty() {
-        return vec![DoctorCheck::new(
+    let mut checks: Vec<_> = usages
+        .into_iter()
+        .map(|(_, program, bindings)| command_check(&program, &bindings, search_path))
+        .collect();
+    if checks.is_empty() {
+        checks.push(DoctorCheck::new(
             CheckStatus::Ok,
             DoctorSection::Actions,
             "command",
             "no command actions configured",
-        )];
+        ));
     }
-    usages
-        .into_iter()
-        .map(|(_, program, bindings)| command_check(&program, &bindings, search_path))
-        .collect()
+    let mut keys = BTreeMap::<&str, Vec<String>>::new();
+    for (label, action) in binding_actions(config) {
+        if let Some(key) = action.media_key() {
+            keys.entry(key.name()).or_default().push(label);
+        }
+    }
+    for (key, bindings) in keys {
+        checks.push(DoctorCheck::new(
+            CheckStatus::Ok,
+            DoctorSection::Actions,
+            "native key",
+            format!(
+                "{key}: {}; requires /dev/uinput (no external command)",
+                format_binding_usage(&bindings)
+            ),
+        ));
+    }
+    checks
 }
 
 fn command_check(program: &str, bindings: &[String], search_path: Option<&OsStr>) -> DoctorCheck {
@@ -60,28 +78,21 @@ fn command_check(program: &str, bindings: &[String], search_path: Option<&OsStr>
     DoctorCheck::new(status, DoctorSection::Actions, "command", detail)
 }
 
-fn command_usages(config: &EdgepadConfig) -> BTreeMap<String, Vec<String>> {
-    let mut usages = BTreeMap::<String, Vec<String>>::new();
+fn binding_actions(config: &EdgepadConfig) -> Vec<(String, &ActionConfig)> {
+    let mut actions = Vec::new();
     for binding in &config.gestures {
-        if let GestureActionConfig::Command { argv } = &binding.action {
-            if let Some(program) = argv.first().filter(|_| crate::media_keys::key_action(argv).is_none()) {
-                usages
-                    .entry(program.clone())
-                    .or_default()
-                    .push(gesture_binding_label(binding.zone, binding.direction));
-            }
-        }
+        actions.push((
+            gesture_binding_label(binding.zone, binding.direction),
+            &binding.action,
+        ));
     }
     for slider in &config.sliders {
         for (name, action) in [
             ("on_release", &slider.on_release),
             ("on_cancel", &slider.on_cancel),
         ] {
-            if let Some(program) = action.as_ref().filter(|a| crate::media_keys::key_action(&a.argv).is_none()).and_then(|a| a.argv.first()) {
-                usages
-                    .entry(program.clone())
-                    .or_default()
-                    .push(format!("{}.{name}", zone_name(slider.zone)));
+            if let Some(action) = action {
+                actions.push((format!("{}.{name}", zone_name(slider.zone)), action));
             }
         }
         let directions = match slider.axis {
@@ -89,15 +100,22 @@ fn command_usages(config: &EdgepadConfig) -> BTreeMap<String, Vec<String>> {
             SliderAxis::Horizontal => [SliderDirection::Left, SliderDirection::Right],
         };
         for direction in directions {
-            if let Some(program) = slider.action_for(direction).argv.first().filter(|_| crate::media_keys::key_action(&slider.action_for(direction).argv).is_none()) {
-                usages
-                    .entry(program.clone())
-                    .or_default()
-                    .push(slider_binding_label(slider.zone, direction));
-            }
+            actions.push((
+                slider_binding_label(slider.zone, direction),
+                slider.action_for(direction),
+            ));
         }
     }
+    actions
+}
 
+fn command_usages(config: &EdgepadConfig) -> BTreeMap<String, Vec<String>> {
+    let mut usages = BTreeMap::<String, Vec<String>>::new();
+    for (label, action) in binding_actions(config) {
+        if let Some(program) = action.command_argv().and_then(|argv| argv.first()) {
+            usages.entry(program.clone()).or_default().push(label);
+        }
+    }
     usages
 }
 

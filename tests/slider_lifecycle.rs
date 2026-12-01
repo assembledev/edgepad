@@ -139,11 +139,21 @@ fn buttonpad_promotion_cancels_before_passthrough_release() {
 fn hook_commands_are_optional_and_validated() {
     let config = EdgepadConfig::parse(CONFIG).unwrap();
     assert_eq!(
-        config.sliders[0].on_release.as_ref().unwrap().argv,
+        config.sliders[0]
+            .on_release
+            .as_ref()
+            .unwrap()
+            .command_argv()
+            .unwrap(),
         ["commit"]
     );
     assert_eq!(
-        config.sliders[0].on_cancel.as_ref().unwrap().argv,
+        config.sliders[0]
+            .on_cancel
+            .as_ref()
+            .unwrap()
+            .command_argv()
+            .unwrap(),
         ["cancel"]
     );
     let legacy = CONFIG

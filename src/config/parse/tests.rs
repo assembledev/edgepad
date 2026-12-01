@@ -178,12 +178,12 @@ fn edgepad_config_parses_vertical_slider_with_default_step() {
     assert_eq!(config.sliders[0].axis, SliderAxis::Vertical);
     assert_eq!(config.sliders[0].step, DEFAULT_SLIDER_STEP);
     assert_eq!(
-        config.sliders[0].negative.argv,
-        vec!["pamixer".to_string(), "-d".to_string(), "3".to_string()]
+        config.sliders[0].negative.command_argv().unwrap(),
+        ["pamixer", "-d", "3"]
     );
     assert_eq!(
-        config.sliders[0].positive.argv,
-        vec!["pamixer".to_string(), "-i".to_string(), "3".to_string()]
+        config.sliders[0].positive.command_argv().unwrap(),
+        ["pamixer", "-i", "3"]
     );
     assert_eq!(
         config.active_edge_widths(),
@@ -418,7 +418,8 @@ fn edgepad_config_rejects_empty_command_action_array() {
 
 #[test]
 fn native_media_keys_parse_for_gesture_and_slider() {
-    let config = EdgepadConfig::parse(r#"
+    let config = EdgepadConfig::parse(
+        r#"
 [[gestures]]
 zone = "top"
 direction = "tap"
@@ -428,23 +429,45 @@ action = { key = "KEY_PLAYPAUSE" }
 zone = "left"
 up = { key = "KEY_VOLUMEUP" }
 down = { key = "KEY_VOLUMEDOWN" }
-"#).unwrap();
-    assert_eq!(config.gestures[0].action,
-        GestureActionConfig::Command { argv:
-            crate::media_keys::native_key_argv("KEY_PLAYPAUSE").unwrap() });
-    assert_eq!(config.sliders[0].negative.argv,
-        crate::media_keys::native_key_argv("KEY_VOLUMEUP").unwrap());
-    assert_eq!(config.sliders[0].positive.argv,
-        crate::media_keys::native_key_argv("KEY_VOLUMEDOWN").unwrap());
+"#,
+    )
+    .unwrap();
+    assert_eq!(
+        config.gestures[0].action.media_key().unwrap().name(),
+        "KEY_PLAYPAUSE"
+    );
+    assert_eq!(
+        config.sliders[0].negative.media_key().unwrap().name(),
+        "KEY_VOLUMEUP"
+    );
+    assert_eq!(
+        config.sliders[0].positive.media_key().unwrap().name(),
+        "KEY_VOLUMEDOWN"
+    );
+    assert!(config.sliders[0].negative.command_argv().is_none());
 }
 
 #[test]
 fn unknown_media_keys_are_rejected() {
-    let err = EdgepadConfig::parse(r#"
+    let err = EdgepadConfig::parse(
+        r#"
 [[sliders]]
 zone = "left"
 up = { key = "KEY_A" }
 down = { key = "KEY_VOLUMEDOWN" }
-"#).unwrap_err();
+"#,
+    )
+    .unwrap_err();
     assert!(err.contains("unsupported media key"));
+}
+
+#[test]
+fn ambiguous_native_action_tables_are_rejected() {
+    for action in [
+        r#"{ key = "KEY_MUTE", log = true }"#,
+        r#"{ key = "KEY_MUTE", typo = true }"#,
+    ] {
+        let input = format!("[[gestures]]\nzone = \"top\"\ndirection = \"tap\"\naction = {action}");
+        assert!(EdgepadConfig::parse(&input).is_err());
+    }
 }
