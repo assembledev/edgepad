@@ -7,27 +7,37 @@ use std::time::{Duration, Instant};
 
 use evdev::{uinput::VirtualDevice, AttributeSet, EventType, InputEvent, KeyCode};
 
-const SUPPORTED_KEYS: &[(&str, KeyCode)] = &[
-    ("KEY_VOLUMEUP", KeyCode::KEY_VOLUMEUP),
-    ("KEY_VOLUMEDOWN", KeyCode::KEY_VOLUMEDOWN),
-    ("KEY_MUTE", KeyCode::KEY_MUTE),
-    ("KEY_BRIGHTNESSUP", KeyCode::KEY_BRIGHTNESSUP),
-    ("KEY_BRIGHTNESSDOWN", KeyCode::KEY_BRIGHTNESSDOWN),
-    ("KEY_PLAYPAUSE", KeyCode::KEY_PLAYPAUSE),
-    ("KEY_NEXTSONG", KeyCode::KEY_NEXTSONG),
-    ("KEY_PREVIOUSSONG", KeyCode::KEY_PREVIOUSSONG),
-];
+// Linux input-event-codes.h: KEY_MAX. evdev 0.13.2 keeps its key count
+// and name table private, but exposes the canonical names through Debug.
+const LINUX_KEY_MAX: u16 = 0x2ff;
 
-/// Only explicitly supported multimedia keys can be constructed from TOML.
+fn is_keyboard_key(code: KeyCode) -> bool {
+    code != KeyCode::KEY_RESERVED
+        && code != KeyCode::KEY_UNKNOWN
+        && format!("{code:?}").starts_with("KEY_")
+}
+
+fn keyboard_capabilities() -> AttributeSet<KeyCode> {
+    let mut keys = AttributeSet::new();
+    for raw in 0..=LINUX_KEY_MAX {
+        let code = KeyCode::new(raw);
+        if is_keyboard_key(code) {
+            keys.insert(code);
+        }
+    }
+    keys
+}
+
+/// A named Linux keyboard key supported by evdev (not a BTN_* code).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MediaKey(KeyCode);
 
 impl MediaKey {
     pub fn parse(name: &str) -> Result<Self, String> {
-        SUPPORTED_KEYS
-            .iter()
-            .find(|(candidate, _)| *candidate == name)
-            .map(|(_, code)| Self(*code))
+        name.parse::<KeyCode>()
+            .ok()
+            .filter(|code| name.starts_with("KEY_") && is_keyboard_key(*code))
+            .map(Self)
             .ok_or_else(|| format!("unsupported media key {name:?}"))
     }
 
@@ -35,12 +45,8 @@ impl MediaKey {
         self.0
     }
 
-    pub fn name(self) -> &'static str {
-        SUPPORTED_KEYS
-            .iter()
-            .find(|(_, code)| *code == self.0)
-            .map(|(name, _)| *name)
-            .expect("validated media key")
+    pub fn name(self) -> String {
+        format!("{:?}", self.0)
     }
 }
 
@@ -58,10 +64,7 @@ pub(crate) type MediaDeviceFactory =
     Arc<dyn Fn() -> Result<Box<dyn MediaEventDevice>, String> + Send + Sync>;
 
 pub(crate) fn create_keyboard() -> Result<Box<dyn MediaEventDevice>, String> {
-    let mut keys = AttributeSet::<KeyCode>::new();
-    for &(_, code) in SUPPORTED_KEYS {
-        keys.insert(code);
-    }
+    let keys = keyboard_capabilities();
     let device = VirtualDevice::builder()
         .map_err(|err| format!("open media keyboard uinput: {err}"))?
         .name("edgepad media keys")
@@ -140,12 +143,49 @@ mod tests {
 
     #[test]
     fn media_key_names_are_validated() {
-        for &(name, code) in SUPPORTED_KEYS {
+        for name in [
+            "KEY_VOLUMEUP",
+            "KEY_BRIGHTNESSDOWN",
+            "KEY_PLAYPAUSE",
+            "KEY_MICMUTE",
+            "KEY_KBDILLUMUP",
+            "KEY_A",
+            "KEY_ENTER",
+            "KEY_F24",
+            "KEY_POWER",
+        ] {
             let key = MediaKey::parse(name).unwrap();
-            assert_eq!(key.0, code);
+            assert_eq!(key.code(), name.parse::<KeyCode>().unwrap());
             assert_eq!(key.name(), name);
         }
-        assert!(MediaKey::parse("KEY_A").is_err());
+        for name in [
+            "KEY_RESERVED",
+            "KEY_UNKNOWN",
+            "BTN_LEFT",
+            "BTN_GAMEPAD",
+            "KEY_DOES_NOT_EXIST",
+            "key_a",
+            "30",
+        ] {
+            assert!(MediaKey::parse(name).is_err(), "{name}");
+        }
+    }
+
+    #[test]
+    fn keyboard_capabilities_match_parseable_keyboard_codes() {
+        let keys = keyboard_capabilities();
+        for raw in 0..=LINUX_KEY_MAX {
+            let code = KeyCode::new(raw);
+            let name = format!("{code:?}");
+            assert_eq!(
+                keys.contains(code),
+                MediaKey::parse(&name).is_ok(),
+                "{name}"
+            );
+        }
+        assert!(keys.contains(KeyCode::KEY_A));
+        assert!(keys.contains(KeyCode::KEY_VOLUMEUP));
+        assert!(!keys.contains(KeyCode::BTN_LEFT));
     }
 
     struct Recorder {

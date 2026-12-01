@@ -453,7 +453,7 @@ fn unknown_media_keys_are_rejected() {
         r#"
 [[sliders]]
 zone = "left"
-up = { key = "KEY_A" }
+up = { key = "KEY_DOES_NOT_EXIST" }
 down = { key = "KEY_VOLUMEDOWN" }
 "#,
     )

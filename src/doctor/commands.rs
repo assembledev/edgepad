@@ -36,7 +36,7 @@ fn check_with_path(config: &EdgepadConfig, search_path: Option<&OsStr>) -> Vec<D
             "no command actions configured",
         ));
     }
-    let mut keys = BTreeMap::<&str, Vec<String>>::new();
+    let mut keys = BTreeMap::<String, Vec<String>>::new();
     for (label, action) in binding_actions(config) {
         if let Some(key) = action.media_key() {
             keys.entry(key.name()).or_default().push(label);
