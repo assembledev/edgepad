@@ -8,10 +8,15 @@ pub struct ActionDispatcherStats {
     pub unmatched_slider_steps: usize,
     pub log_actions: usize,
     pub queued_commands: usize,
+    pub queued_keys: usize,
     pub dropped_commands: usize,
+    pub dropped_keys: usize,
     pub started_commands: usize,
+    pub started_keys: usize,
     pub succeeded_commands: usize,
+    pub succeeded_keys: usize,
     pub failed_commands: usize,
+    pub failed_keys: usize,
     pub worker_panics: usize,
     pub worker_shutdown_timeouts: usize,
 }
@@ -57,24 +62,54 @@ impl SharedActionStats {
         self.update(|stats| stats.log_actions += 1);
     }
 
-    pub(super) fn increment_queued_commands(&self) {
-        self.update(|stats| stats.queued_commands += 1);
+    pub(super) fn increment_queued(&self, native_key: bool) {
+        self.update(|stats| {
+            if native_key {
+                stats.queued_keys += 1;
+            } else {
+                stats.queued_commands += 1;
+            }
+        });
     }
 
-    pub(super) fn increment_dropped_commands(&self) {
-        self.update(|stats| stats.dropped_commands += 1);
+    pub(super) fn increment_dropped(&self, native_key: bool) {
+        self.update(|stats| {
+            if native_key {
+                stats.dropped_keys += 1;
+            } else {
+                stats.dropped_commands += 1;
+            }
+        });
     }
 
-    pub(super) fn increment_started_commands(&self) {
-        self.update(|stats| stats.started_commands += 1);
+    pub(super) fn increment_started(&self, native_key: bool) {
+        self.update(|stats| {
+            if native_key {
+                stats.started_keys += 1;
+            } else {
+                stats.started_commands += 1;
+            }
+        });
     }
 
-    pub(super) fn increment_succeeded_commands(&self) {
-        self.update(|stats| stats.succeeded_commands += 1);
+    pub(super) fn increment_succeeded(&self, native_key: bool) {
+        self.update(|stats| {
+            if native_key {
+                stats.succeeded_keys += 1;
+            } else {
+                stats.succeeded_commands += 1;
+            }
+        });
     }
 
-    pub(super) fn increment_failed_commands(&self) {
-        self.update(|stats| stats.failed_commands += 1);
+    pub(super) fn increment_failed(&self, native_key: bool) {
+        self.update(|stats| {
+            if native_key {
+                stats.failed_keys += 1;
+            } else {
+                stats.failed_commands += 1;
+            }
+        });
     }
 
     pub(super) fn increment_worker_panics(&self) {

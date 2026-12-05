@@ -7,7 +7,7 @@ use std::sync::{
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use super::command::{ActionCommand, ActionSource};
+use super::command::{ActionCommand, ActionSource, QueuedAction};
 use super::stats::SharedActionStats;
 use super::{ActionCommandRunner, ActionDispatcherStats, ActionShutdownToken};
 
@@ -87,27 +87,28 @@ impl ActionWorker {
         None
     }
 
-    pub(super) fn enqueue(&self, source: ActionSource, argv: Vec<String>) -> bool {
+    pub(super) fn enqueue(&self, source: ActionSource, action: QueuedAction) -> bool {
         // Preserve the existing nonblocking rendezvous behavior for capacity zero.
         if self.capacity == 0 {
             self.occupied.fetch_add(1, Ordering::AcqRel);
-            return self.enqueue_reserved(source, argv, QueuePermit(self.occupied.clone()));
+            return self.enqueue_reserved(source, action, QueuePermit(self.occupied.clone()));
         }
         let Some(permit) = self.reserve() else {
-            self.stats.increment_dropped_commands();
+            self.stats.increment_dropped(action.is_key());
             return false;
         };
-        self.enqueue_reserved(source, argv, permit)
+        self.enqueue_reserved(source, action, permit)
     }
 
     pub(super) fn enqueue_reserved(
         &self,
         source: ActionSource,
-        argv: Vec<String>,
+        action: QueuedAction,
         permit: QueuePermit,
     ) -> bool {
+        let native_key = action.is_key();
         let queued = QueuedCommand {
-            command: ActionCommand { source, argv },
+            command: ActionCommand { source, action },
             permit,
         };
         if self
@@ -115,10 +116,10 @@ impl ActionWorker {
             .as_ref()
             .is_some_and(|running| running.sender.try_send(queued).is_ok())
         {
-            self.stats.increment_queued_commands();
+            self.stats.increment_queued(native_key);
             true
         } else {
-            self.stats.increment_dropped_commands();
+            self.stats.increment_dropped(native_key);
             false
         }
     }
@@ -190,21 +191,30 @@ fn run_action_worker<R>(
 
         let QueuedCommand { command, permit } = queued;
         drop(permit);
-        stats.increment_started_commands();
-        match runner.run(&command.argv, &shutdown) {
-            Ok(status) if status.success => stats.increment_succeeded_commands(),
+        let native_key = command.action.is_key();
+        stats.increment_started(native_key);
+        let result = match &command.action {
+            QueuedAction::Command(argv) => runner.run(argv, &shutdown),
+            QueuedAction::Key { key, keyboard } => keyboard
+                .lock()
+                .map_err(|_| "media keyboard lock poisoned".to_string())
+                .and_then(|mut keyboard| keyboard.press(*key))
+                .map(|()| super::ActionCommandStatus::success()),
+        };
+        match result {
+            Ok(status) if status.success => stats.increment_succeeded(native_key),
             Ok(_) => {
-                stats.increment_failed_commands();
+                stats.increment_failed(native_key);
                 eprintln!(
-                    "edgepad action command exited unsuccessfully: {} argv={:?}",
-                    command.source, command.argv
+                    "edgepad action exited unsuccessfully: {} action={:?}",
+                    command.source, command.action
                 );
             }
             Err(err) => {
-                stats.increment_failed_commands();
+                stats.increment_failed(native_key);
                 eprintln!(
-                    "edgepad action command failed: {} argv={:?}: {err}",
-                    command.source, command.argv
+                    "edgepad action failed: {} action={:?}: {err}",
+                    command.source, command.action
                 );
             }
         }

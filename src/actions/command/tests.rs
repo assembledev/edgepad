@@ -5,7 +5,7 @@ use crate::actions::test_support::{gesture, slider_step};
 fn action_command_context_includes_gesture_identity() {
     let command = ActionCommand {
         source: ActionSource::Gesture(gesture(Zone::Right, GestureDirection::Up)),
-        argv: vec!["notify-send".to_string(), "edgepad".to_string()],
+        action: QueuedAction::Command(vec!["notify-send".to_string(), "edgepad".to_string()]),
     };
 
     assert_eq!(

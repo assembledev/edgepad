@@ -17,7 +17,7 @@ fn action_executable_check_reports_missing_path_command() {
         gestures: vec![GestureBindingConfig {
             zone: Zone::Right,
             direction: GestureDirection::Up,
-            action: GestureActionConfig::Command {
+            action: ActionConfig::Command {
                 argv: vec!["/tmp/edgepad-definitely-missing-command".to_string()],
             },
         }],
@@ -52,7 +52,7 @@ fn command_checks_group_gestures_and_both_slider_axes_by_executable() {
         gestures: vec![GestureBindingConfig {
             zone: Zone::Right,
             direction: GestureDirection::Tap,
-            action: GestureActionConfig::command(["beta", "argument"]).unwrap(),
+            action: ActionConfig::command(["beta", "argument"]).unwrap(),
         }],
         sliders: vec![
             SliderBindingConfig {
@@ -141,4 +141,27 @@ on_cancel = ["abort"]
     assert_eq!(usages["finish"], ["bottom.on_release"]);
     assert_eq!(usages["abort"], ["bottom.on_cancel"]);
     assert_eq!(usages["step"], ["bottom.left", "bottom.right"]);
+}
+
+#[test]
+fn native_key_checks_include_hooks_without_executable_lookup() {
+    let config = EdgepadConfig::parse(
+        r#"
+[[sliders]]
+zone = "left"
+up = { key = "KEY_VOLUMEUP" }
+down = { key = "KEY_VOLUMEDOWN" }
+on_release = { key = "KEY_MUTE" }
+"#,
+    )
+    .unwrap();
+    let checks = check_with_path(&config, None);
+    assert!(checks.iter().all(|check| check.status == CheckStatus::Ok));
+    assert!(
+        checks
+            .iter()
+            .any(|check| check.detail.contains("KEY_MUTE")
+                && check.detail.contains("left.on_release"))
+    );
+    assert!(command_usages(&config).is_empty());
 }

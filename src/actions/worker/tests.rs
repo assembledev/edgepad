@@ -20,14 +20,17 @@ fn a_panicking_runner_is_reported_and_future_commands_are_dropped() {
     let (started_tx, started_rx) = mpsc::channel();
     let worker = ActionWorker::start(1, PanicRunner(started_tx)).unwrap();
     let source = ActionSource::Gesture(gesture(Zone::Left, GestureDirection::Tap));
-    worker.enqueue(source, vec!["first".to_string()]);
+    worker.enqueue(source, QueuedAction::Command(vec!["first".to_string()]));
     started_rx.recv_timeout(Duration::from_secs(1)).unwrap();
     let deadline = Instant::now() + Duration::from_secs(1);
     while !worker.running.as_ref().unwrap().thread.is_finished() {
         assert!(Instant::now() < deadline, "panicking worker did not exit");
         thread::yield_now();
     }
-    worker.enqueue(source, vec!["after-panic".to_string()]);
+    worker.enqueue(
+        source,
+        QueuedAction::Command(vec!["after-panic".to_string()]),
+    );
     let stats = worker.shutdown();
     assert_eq!(stats.started_commands, 1);
     assert_eq!(stats.dropped_commands, 1);
@@ -72,7 +75,7 @@ fn unresponsive_runner_has_a_bounded_shutdown_without_a_second_wait_on_drop() {
     .unwrap();
     worker.enqueue(
         ActionSource::Gesture(gesture(Zone::Left, GestureDirection::Tap)),
-        vec!["unresponsive".to_string()],
+        QueuedAction::Command(vec!["unresponsive".to_string()]),
     );
     started_rx.recv_timeout(Duration::from_secs(1)).unwrap();
     let start = Instant::now();

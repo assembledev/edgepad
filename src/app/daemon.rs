@@ -41,6 +41,7 @@ const DAEMON_STARTUP_RETRY_ENV: &str = "EDGEPAD_DAEMON_STARTUP_RETRY_MS";
 enum DaemonStartupError {
     Device(DeviceResolveError),
     Proxy(ProxyError),
+    MediaKeyboard(String),
 }
 
 impl DaemonStartupError {
@@ -54,6 +55,7 @@ impl DaemonStartupError {
                 DeviceResolveError::AmbiguousTouchpads { .. } => false,
             },
             Self::Proxy(err) => Self::should_retry_proxy(err),
+            Self::MediaKeyboard(_) => true,
         }
     }
 
@@ -92,6 +94,7 @@ impl std::fmt::Display for DaemonStartupError {
         match self {
             Self::Device(err) => err.fmt(f),
             Self::Proxy(err) => err.fmt(f),
+            Self::MediaKeyboard(err) => write!(f, "media keyboard: {err}"),
         }
     }
 }
@@ -101,6 +104,7 @@ impl std::error::Error for DaemonStartupError {
         match self {
             Self::Device(err) => Some(err),
             Self::Proxy(err) => Some(err),
+            Self::MediaKeyboard(_) => None,
         }
     }
 }
@@ -190,8 +194,13 @@ impl DaemonRuntimeHandler {
             engine_options: candidate.engine_options(),
             slider_specs: candidate.slider_specs(),
         };
-        self.dispatcher
-            .reconfigure(candidate.gestures.clone(), candidate.sliders.clone());
+        if let Err(err) = self
+            .dispatcher
+            .reconfigure(candidate.gestures.clone(), candidate.sliders.clone())
+        {
+            eprintln!("edgepad daemon: reload rejected: {err}; keeping previous configuration");
+            return None;
+        }
         self.active_config = candidate;
         eprintln!(
             "edgepad daemon: reload complete; edge_widths={} gesture_bindings={} sliders={}",
@@ -303,6 +312,10 @@ fn run_daemon_proxy_with_startup_retry(
 
         let run_result: Result<_, DaemonStartupError> = (|| {
             let device_path = config.device.resolve(input_root)?;
+            runtime
+                .dispatcher
+                .prepare_media_keyboard()
+                .map_err(DaemonStartupError::MediaKeyboard)?;
             let edge_widths = config.active_edge_widths();
             if last_announced_device.as_ref() != Some(&device_path) {
                 eprintln!(

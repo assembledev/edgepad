@@ -15,13 +15,29 @@ pub(super) fn print_action_summary(stats: &ActionDispatcherStats) {
         stats.matched_slider_steps,
         stats.unmatched_slider_steps,
         stats.log_actions,
+        stats.queued_commands + stats.queued_keys,
+        stats.dropped_commands + stats.dropped_keys,
+        stats.started_commands + stats.started_keys,
+        stats.succeeded_commands + stats.succeeded_keys,
+        stats.failed_commands + stats.failed_keys,
+        stats.worker_panics,
+        stats.worker_shutdown_timeouts
+    );
+    println!(
+        "commands: queued={} dropped={} started={} succeeded={} failed={}",
         stats.queued_commands,
         stats.dropped_commands,
         stats.started_commands,
         stats.succeeded_commands,
-        stats.failed_commands,
-        stats.worker_panics,
-        stats.worker_shutdown_timeouts
+        stats.failed_commands
+    );
+    println!(
+        "media_keys: queued={} dropped={} started={} succeeded={} failed={}",
+        stats.queued_keys,
+        stats.dropped_keys,
+        stats.started_keys,
+        stats.succeeded_keys,
+        stats.failed_keys
     );
 }
 

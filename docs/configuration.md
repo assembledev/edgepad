@@ -49,7 +49,7 @@ An edge can have one slider alongside tap and double-tap bindings. It cannot
 have both a slider and a directional swipe binding. Once a slider emits a step,
 lifting the finger won't also trigger a tap.
 
-Sliders also accept optional `on_release` and `on_cancel` command arrays:
+Sliders also accept optional `on_release` and `on_cancel` actions:
 
 ```toml
 [[sliders]]
@@ -70,7 +70,7 @@ are ignored until they lift.
 
 The action worker reserves capacity for the ending command before accepting
 the first step. If capacity is unavailable, that interaction is skipped.
-Movement commands can still be dropped under load. Hook argv is captured at
+Movement commands can still be dropped under load. Hook actions are captured at
 the first accepted step, so an interaction retains its original ending command
 across configuration reloads. Slider bindings without hooks use ordinary
 step dispatch.
@@ -81,9 +81,58 @@ running command and allows up to one further second for cleanup. Command
 failure, an unresponsive command, or forcible process termination can prevent
 external cleanup. Hook commands should finish promptly.
 
+## Native media keys
+
+Use `{ key = "KEY_..." }` instead of launching external helpers. Edgepad emits
+real keyboard key events via a separate virtual keyboard through `uinput`,
+allowing the desktop to handle changes and display its native OSD.
+
+```toml
+[[sliders]]
+zone = "left"
+up = { key = "KEY_VOLUMEUP" }
+down = { key = "KEY_VOLUMEDOWN" }
+
+[[sliders]]
+zone = "right"
+up = { key = "KEY_BRIGHTNESSUP" }
+down = { key = "KEY_BRIGHTNESSDOWN" }
+
+[[gestures]]
+zone = "top"
+direction = "tap"
+action = { key = "KEY_PLAYPAUSE" }
+```
+
+Any named `KEY_*` keyboard code recognized by the bundled `evdev` version
+is supported, except `KEY_RESERVED` and `KEY_UNKNOWN`. Examples include
+`KEY_MUTE`, `KEY_MICMUTE`, `KEY_NEXTSONG`, `KEY_KBDILLUMUP`, `KEY_F24`,
+and `KEY_ENTER`. Use the exact, case-sensitive names from the
+[evdev KeyCode documentation](https://docs.rs/evdev/0.13.2/evdev/struct.KeyCode.html).
+`BTN_*` codes (mouse, joystick, and other buttons) are not supported.
+The virtual keyboard advertises all supported keyboard codes, so adding a
+key binding during reload does not require recreating the device.
+Each action emits a single key press and release; chords and text input are
+not implemented. The desktop or application determines the effect of each
+key, including potentially disruptive system keys such as `KEY_POWER`.
+Commands in the original array format continue to work. Native key actions require access to `/dev/uinput`,
+already used by the virtual touchpad. They require no `ydotoold`
+or additional helper utilities. Invalid key names fail configuration parsing.
+
+Native keys also work in slider `on_release` and `on_cancel` hooks.
+The keyboard is prepared during daemon startup only when native actions are
+configured. Reloads can add or remove native actions; old queued actions and
+slider hooks keep their original binding and device until finished. If a new
+keyboard cannot be created during reload, the old config remains active.
+A failed write discards the device; the next key action recreates it without
+replaying the failed action. `doctor` lists native key bindings separately;
+its normal device-access checks still cover `/dev/uinput`. Shutdown summaries
+report totals in `actions:`, external commands in `commands:`, and native key
+counters in `media_keys:`.
+
 ## Actions
 
-An action is an array containing a program and its arguments. The program must
+A command action is an array containing a program and its arguments. The program must
 be installed and available on the user service's `PATH`, or specified by its
 full path. Run `edgepad doctor` to check for missing commands.
 

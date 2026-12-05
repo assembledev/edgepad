@@ -44,10 +44,12 @@ fn queued_gesture_and_slider_commands_keep_their_argv_across_reload() {
     );
     dispatcher.dispatch_gesture(gesture(Zone::Left, GestureDirection::Tap));
     dispatcher.dispatch_slider_step(slider_step(Zone::Bottom, SliderDirection::Right));
-    dispatcher.reconfigure(
-        vec![command_binding(Zone::Left, &["new-gesture"])],
-        vec![slider("new-slider")],
-    );
+    dispatcher
+        .reconfigure(
+            vec![command_binding(Zone::Left, &["new-gesture"])],
+            vec![slider("new-slider")],
+        )
+        .unwrap();
     dispatcher.dispatch_gesture(gesture(Zone::Left, GestureDirection::Tap));
     dispatcher.dispatch_slider_step(slider_step(Zone::Bottom, SliderDirection::Right));
 
@@ -247,7 +249,7 @@ fn shutdown_cancels_an_admitted_drag_and_reload_keeps_its_original_hook() {
         dispatcher.dispatch_slider_step(slider_step(Zone::Bottom, SliderDirection::Right));
         let mut changed = lifecycle_slider();
         changed.on_release = Some(command_action(vec!["new-release"]));
-        dispatcher.reconfigure(vec![], vec![changed]);
+        dispatcher.reconfigure(vec![], vec![changed]).unwrap();
         if release {
             dispatcher.dispatch_slider_end(end(SliderEndKind::Release));
         }
