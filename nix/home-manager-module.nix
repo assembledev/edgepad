@@ -10,7 +10,15 @@ let
   cfg = config.services.edgepad;
   toml = pkgs.formats.toml { };
   defaultPackage = self.packages.${pkgs.stdenv.hostPlatform.system}.edgepad;
-  commandActionType = lib.types.nonEmptyListOf lib.types.str;
+  actionType = lib.types.either (lib.types.nonEmptyListOf lib.types.str) (
+    lib.types.submodule {
+      options.key = lib.mkOption {
+        type = lib.types.strMatching "KEY_[A-Z0-9_]+";
+        example = "KEY_MUTE";
+        description = "Linux keyboard key to press and release.";
+      };
+    }
+  );
   configPath = "${config.xdg.configHome}/edgepad/edgepad.toml";
 
   edgeWidthOverrideOption =
@@ -53,13 +61,13 @@ let
       };
 
       action = lib.mkOption {
-        type = commandActionType;
+        type = actionType;
         example = [
           "notify-send"
           "edgepad"
           "top-right"
         ];
-        description = "Command argv to run for the gesture. The command is not run through a shell.";
+        description = "Command argv to run directly or a native key to press for the gesture.";
       };
     };
   };
@@ -67,14 +75,14 @@ let
   sliderActionOption =
     direction:
     lib.mkOption {
-      type = lib.types.nullOr commandActionType;
+      type = lib.types.nullOr actionType;
       default = null;
       example = [
         "notify-send"
         "edgepad"
         direction
       ];
-      description = "Command argv to run for the ${direction} slider step.";
+      description = "Command argv to run or a native key to press for the ${direction} slider step.";
     };
 
   sliderType = lib.types.submodule {
@@ -102,14 +110,14 @@ let
       };
 
       onRelease = lib.mkOption {
-        type = lib.types.nullOr commandActionType;
+        type = lib.types.nullOr actionType;
         default = null;
-        description = "Command argv to run when an active slider is lifted.";
+        description = "Command argv to run or a native key to press when an active slider is lifted.";
       };
       onCancel = lib.mkOption {
-        type = lib.types.nullOr commandActionType;
+        type = lib.types.nullOr actionType;
         default = null;
-        description = "Command argv to run when an active slider is interrupted.";
+        description = "Command argv to run or a native key to press when an active slider is interrupted.";
       };
 
       up = sliderActionOption "up";

@@ -77,8 +77,8 @@ Import the Home Manager module in your home configuration:
     sliders = [
       {
         zone = "left";
-        up = [ "${pkgs.pamixer}/bin/pamixer" "-i" "3" ];
-        down = [ "${pkgs.pamixer}/bin/pamixer" "-d" "3" ];
+        up.key = "KEY_VOLUMEUP";
+        down.key = "KEY_VOLUMEDOWN";
       }
       {
         zone = "right";
@@ -90,16 +90,16 @@ Import the Home Manager module in your home configuration:
       {
         zone = "left";
         direction = "tap";
-        action = [ "${pkgs.pamixer}/bin/pamixer" "-t" ];
+        action.key = "KEY_MUTE";
       }
     ];
   };
 }
 ```
 
-This config enables volume on the left edge and backlight brightness on the right.
-Package paths provide the action executables without depending on the service's
-`PATH`. Adjust bindings and sensitivity using the [configuration guide](configuration.md).
+The left slider sends volume keys to the desktop, and tapping the left edge sends mute.
+The right slider runs `brightnessctl` by its package path. Adjust bindings and
+sensitivity using the [configuration guide](configuration.md).
 
 ### 4. Apply and verify
 
@@ -114,7 +114,7 @@ edgepad doctor
 systemctl --user status edgepad.service
 ```
 
-Slider bindings accept optional `onRelease` and `onCancel` argv lists. These
+Slider bindings accept command lists or native keys for `onRelease` and `onCancel`. These
 produce the `on_release` and `on_cancel` TOML fields described in
 [slider configuration](configuration.md#sliders).
 

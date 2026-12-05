@@ -135,6 +135,11 @@ let
                 "top-double-tap"
               ];
             }
+            {
+              zone = "bottom";
+              direction = "tap";
+              action.key = "KEY_MUTE";
+            }
           ];
           sliders = [
             {
@@ -151,6 +156,13 @@ let
                 "-d"
                 "3"
               ];
+            }
+            {
+              zone = "bottom";
+              left.key = "KEY_LEFT";
+              right.key = "KEY_RIGHT";
+              onRelease.key = "KEY_ENTER";
+              onCancel.key = "KEY_ESC";
             }
           ];
         };
@@ -242,6 +254,18 @@ let
       grep -F 'step = 0.04' ${homeConfigFile}
       grep -F 'up = ["pamixer", "-i", "3"]' ${homeConfigFile}
       grep -F 'down = ["pamixer", "-d", "3"]' ${homeConfigFile}
+      ${pkgs.python3}/bin/python3 - ${homeConfigFile} <<'PY'
+      import sys, tomllib
+      with open(sys.argv[1], "rb") as f:
+          config = tomllib.load(f)
+      gesture = next(g for g in config["gestures"] if g["zone"] == "bottom")
+      slider = next(s for s in config["sliders"] if s["zone"] == "bottom")
+      assert gesture["action"] == {"key": "KEY_MUTE"}
+      assert slider["left"] == {"key": "KEY_LEFT"}
+      assert slider["right"] == {"key": "KEY_RIGHT"}
+      assert slider["on_release"] == {"key": "KEY_ENTER"}
+      assert slider["on_cancel"] == {"key": "KEY_ESC"}
+      PY
       grep -F 'ENV{ID_INPUT_TOUCHPAD}=="1"' ${uaccessUdevRulesPackage}/lib/udev/rules.d/70-edgepad.rules
       grep -F 'TAG+="uaccess"' ${uaccessUdevRulesPackage}/lib/udev/rules.d/70-edgepad.rules
       grep -F 'KERNEL=="uinput"' ${uaccessUdevRulesPackage}/lib/udev/rules.d/70-edgepad.rules
