@@ -8,7 +8,7 @@ Gestures start with a finger on the touchpad's left, right, top, or bottom edge.
 Swipes, taps, and double taps run an action when you lift your finger; sliders
 repeat an action as you move along an edge.
 
-## Install
+## Install (latest tagged release)
 
 On an **x86_64 Linux desktop with systemd**, run:
 
@@ -18,12 +18,10 @@ curl -fsSL https://raw.githubusercontent.com/assembledev/edgepad/main/install.sh
 
 The installer puts `edgepad` in `~/.local/bin`, creates a config, sets up device
 access, and starts a user service. It asks for `sudo` to install the udev rules.
-It reports if `~/.local/bin` is missing from your `PATH`.
 
 To preview the changes, append `-s -- --dry-run` to `sh`. Run the installer again
 to update; it keeps your config.
-The entry point resolves the latest release once and uses that tag's installer
-and assets. Set `EDGEPAD_VERSION` to select a specific release instead.
+Set `EDGEPAD_VERSION` to select a specific release instead.
 
 **NixOS:** follow the [Nix setup](docs/nix.md). Use both the NixOS module for
 device access and the Home Manager module for configuration and the user service.
@@ -36,10 +34,10 @@ Check that edgepad is ready:
 edgepad status
 ```
 
-With a fresh release install of v0.4.1 or later, slide up or down along the
-**left edge** to change volume, or tap it to toggle mute. Slide along the
-**right edge** to change brightness. Edgepad sends keyboard events, so the
-starter works wherever your desktop handles the corresponding media keys.
+With the installer defaults, slide up or down along the **left edge** to change
+volume, or tap it to toggle mute. Slide along the **right edge** to change
+brightness. Edgepad sends keyboard events, so the starter works wherever your
+desktop handles the corresponding media keys.
 These bindings require no helper programs in Edgepad's service path.
 
 If nothing happens, run `edgepad doctor` to check device access, missing commands,
