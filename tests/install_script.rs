@@ -30,15 +30,7 @@ fn install_escapes_literal_config_path_for_systemd() {
 }
 
 fn check_install(prefix: &str, custom_config: Option<(&str, &str)>, upgrade: bool) {
-    check_install_case(
-        prefix,
-        custom_config,
-        upgrade,
-        InstallCase {
-            tools: &["pamixer", "brightnessctl"],
-            ..InstallCase::default()
-        },
-    );
+    check_install_case(prefix, custom_config, upgrade, InstallCase::default());
 }
 
 #[derive(Default)]
@@ -51,20 +43,17 @@ struct InstallCase<'a> {
 }
 
 #[test]
-fn starter_adapts_to_available_tools() {
+fn fresh_install_uses_native_keys_with_or_without_helpers() {
     for (name, tools) in [
-        ("all", vec!["pamixer", "brightnessctl", "notify-send"]),
-        ("volume", vec!["pamixer"]),
-        ("brightness", vec!["brightnessctl"]),
-        ("notifications", vec!["notify-send"]),
-        ("none", vec![]),
+        ("none", &[][..]),
+        ("all", &["pamixer", "brightnessctl", "notify-send"][..]),
     ] {
         check_install_case(
             &format!("edgepad-starter-{name}"),
             None,
             false,
             InstallCase {
-                tools: &tools,
+                tools,
                 ..InstallCase::default()
             },
         );
@@ -78,7 +67,6 @@ fn install_recognizes_binary_directory_already_on_path() {
         None,
         false,
         InstallCase {
-            tools: &["pamixer", "brightnessctl"],
             bin_on_path: true,
             ..InstallCase::default()
         },
@@ -142,9 +130,6 @@ fn check_install_case(
     let log = root.join("commands.log");
     let udev_rule = root.join("etc/udev/rules.d/70-edgepad.rules");
     fs::create_dir_all(home.join(".local/bin")).expect("home bin should be created");
-    fs::create_dir_all(config_home.join("edgepad")).expect("config dir should be created");
-    fs::create_dir_all(config_home.join("systemd/user"))
-        .expect("systemd user dir should be created");
     fs::create_dir_all(&fake_bin).expect("fake bin should be created");
     fs::create_dir_all(&assets).expect("assets should be created");
 
@@ -195,10 +180,6 @@ case "$*" in *restart*) exit "$EDGEPAD_TEST_START_RESULT" ;; esac
 "#,
     );
     write_executable(&fake_bin.join("udevadm"), "#!/bin/sh\nexit 0\n");
-    // Tools in the invoking shell must not affect service-PATH selection.
-    for tool in ["pamixer", "brightnessctl", "notify-send"] {
-        write_executable(&fake_bin.join(tool), "#!/bin/sh\nexit 99\n");
-    }
     for tool in case.tools {
         write_executable(
             &home.join(".local/bin").join(tool),
@@ -228,7 +209,19 @@ esac
         .expect("config should be written");
     write_checksums(&assets);
 
+    let existing_config = if case.preflight > 1 {
+        "[invalid TOML\n"
+    } else {
+        r#"# Keep my custom volume step
+[[sliders]]
+zone = "left"
+up = ["pamixer", "-i", "7"]
+down = ["pamixer", "-d", "7"]
+"#
+    };
     if upgrade {
+        fs::create_dir_all(config_file.parent().unwrap()).unwrap();
+        fs::create_dir_all(service_file.parent().unwrap()).unwrap();
         fs::write(
             config_home.join("edgepad/edgepad.toml.example"),
             "# kept reference\n",
@@ -236,8 +229,7 @@ esac
         .unwrap();
         fs::write(home.join(".local/bin/edgepad"), "old binary\n")
             .expect("old binary should be present");
-        fs::write(&config_file, "# existing user config\n")
-            .expect("existing config should be present");
+        fs::write(&config_file, existing_config).expect("existing config should be present");
         fs::write(&service_file, "# old service\n").expect("old service should be present");
     }
 
@@ -291,13 +283,14 @@ esac
         "preview should show the service config path; plan: {plan}"
     );
     assert!(!log.exists(), "preview should not invoke system commands");
+    assert_eq!(plan.contains("Would keep existing config"), upgrade);
+    assert_eq!(plan.contains("with native key bindings"), !upgrade);
     assert_eq!(config_file.exists(), upgrade);
     assert_eq!(service_file.exists(), upgrade);
 
     let output = installer().output().expect("installer should run");
 
-    let no_starter = !upgrade && case.tools.is_empty();
-    let fails = no_starter || case.preflight > 1 || case.start_fails;
+    let fails = case.preflight > 1 || case.start_fails;
     assert_eq!(
         output.status.success(),
         !fails,
@@ -307,6 +300,9 @@ esac
     );
     let commands = fs::read_to_string(&log).unwrap_or_default();
     assert!(!commands.contains("ACTION_EXECUTED"));
+    if upgrade {
+        assert_eq!(fs::read(&config_file).unwrap(), existing_config.as_bytes());
+    }
     assert_eq!(
         fs::read_to_string(config_home.join("edgepad/edgepad.toml.example")).unwrap(),
         if upgrade {
@@ -315,16 +311,10 @@ esac
             "device = \"auto\"\n"
         }
     );
-    if no_starter || case.preflight > 1 {
+    if case.preflight > 1 {
         assert!(!commands.contains("systemctl"));
         assert!(!commands.contains("sudo"));
         assert!(!udev_rule.exists());
-        if upgrade {
-            assert_eq!(
-                fs::read_to_string(&config_file).unwrap(),
-                "# existing user config\n"
-            );
-        }
         fs::remove_dir_all(root).unwrap();
         return;
     }
@@ -340,9 +330,8 @@ esac
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("Edgepad is running."));
     assert_eq!(stdout.contains("is not on your PATH"), !case.bin_on_path);
-    if upgrade {
-        assert!(!stdout.contains("Left edge:"));
-    }
+    assert_eq!(stdout.contains("Slide along the left edge"), !upgrade);
+    assert_eq!(stdout.contains("Slide along the right edge"), !upgrade);
     assert_ordered(
         &commands,
         &[
@@ -377,35 +366,8 @@ esac
         without_exec_start(&fs::read_to_string(assets.join("edgepad.service")).unwrap()),
         "other service settings should remain intact"
     );
-    let installed = fs::read_to_string(&config_file).unwrap();
-    if upgrade {
-        assert_eq!(installed, "# existing user config\n");
-    } else {
-        let config =
-            edgepad::config::EdgepadConfig::parse(&installed).expect("generated config parses");
-        let has_volume = case.tools.contains(&"pamixer");
-        let has_brightness = case.tools.contains(&"brightnessctl");
-        let notifications = !has_volume && !has_brightness;
-        assert_eq!(
-            config.sliders.len(),
-            if has_volume && has_brightness { 2 } else { 1 }
-        );
-        assert_eq!(installed.contains("pamixer"), has_volume);
-        assert_eq!(installed.contains("brightnessctl"), has_brightness);
-        assert_eq!(installed.contains("notify-send"), notifications);
-        assert_eq!(
-            stdout.contains("Left edge: slide up/down for volume"),
-            has_volume
-        );
-        assert_eq!(
-            stdout.contains("Right edge: slide up/down for backlight brightness"),
-            has_brightness
-        );
-        assert_eq!(
-            stdout.contains("Left edge: slide or tap to show test notifications"),
-            notifications
-        );
-        assert!(!installed.contains("tap_min_duration_ms"));
+    if !upgrade {
+        check_native_starter(&config_file);
     }
     assert!(
         commands.contains(&format!(
@@ -417,6 +379,30 @@ esac
     assert!(udev_rule.is_file());
 
     fs::remove_dir_all(root).expect("temp tree should be removed");
+}
+
+fn check_native_starter(path: &Path) {
+    let output = Command::new(env!("CARGO_BIN_EXE_edgepad"))
+        .args(["doctor", "--config-only", "--config"])
+        .arg(path)
+        .env("PATH", "")
+        .output()
+        .unwrap();
+    let report = String::from_utf8(output.stdout).unwrap();
+    assert!(output.status.success(), "{report}");
+    assert!(report.contains("1 gesture binding, 2 sliders configured"));
+    for (key, binding) in [
+        ("KEY_VOLUMEUP", "left.up"),
+        ("KEY_VOLUMEDOWN", "left.down"),
+        ("KEY_MUTE", "left.tap"),
+        ("KEY_BRIGHTNESSUP", "right.up"),
+        ("KEY_BRIGHTNESSDOWN", "right.down"),
+    ] {
+        assert!(
+            report.contains(&format!("{key}: 1 binding ({binding})")),
+            "{report}"
+        );
+    }
 }
 
 fn write_checksums(assets: &Path) {
@@ -468,10 +454,10 @@ fn installer_version_matches_package() {
 #[test]
 fn installer_selects_one_release_before_parsing_options() {
     for (name, version, resolve, download, child, expected) in [
-        ("explicit", "v0.3.0", 0, 0, 0, 0),
+        ("explicit", "v0.4.0", 0, 0, 0, 0),
         ("latest", "latest", 0, 0, 0, 0),
-        ("child-failure", "v0.3.0", 0, 0, 23, 23),
-        ("download-failure", "v0.3.0", 0, 22, 0, 22),
+        ("child-failure", "v0.4.0", 0, 0, 23, 23),
+        ("download-failure", "v0.4.0", 0, 22, 0, 22),
         ("resolve-failure", "latest", 22, 0, 0, 22),
     ] {
         let root = unique_temp_dir(&format!("edgepad-release-{name}"));
@@ -500,9 +486,9 @@ printf '%s\n' "$url" >> "$EDGEPAD_TEST_LOG"
 case "$url" in
     https://github.com/assembledev/edgepad/releases/latest)
         [ "$EDGEPAD_TEST_RESOLVE" = 0 ] || exit "$EDGEPAD_TEST_RESOLVE"
-        printf 'https://github.com/assembledev/edgepad/releases/tag/v0.3.0'
+        printf 'https://github.com/assembledev/edgepad/releases/tag/v0.4.0'
         ;;
-    https://raw.githubusercontent.com/assembledev/edgepad/v0.3.0/install.sh)
+    https://raw.githubusercontent.com/assembledev/edgepad/v0.4.0/install.sh)
         [ "$EDGEPAD_TEST_DOWNLOAD" = 0 ] || exit "$EDGEPAD_TEST_DOWNLOAD"
         while [ "$#" -gt 0 ]; do
             case "$1" in -o) out="$2"; shift 2 ;; *) shift ;; esac
@@ -539,7 +525,7 @@ esac
             usize::from(version == "latest")
         );
         assert_eq!(
-            requests.matches("/v0.3.0/install.sh").count(),
+            requests.matches("/v0.4.0/install.sh").count(),
             usize::from(resolve == 0)
         );
         assert!(
@@ -549,7 +535,7 @@ esac
         if resolve == 0 && download == 0 {
             let stdout = String::from_utf8_lossy(&output.stdout);
             assert!(stdout.contains(
-                "version=v0.3.0\narg=--version-specific-option\narg=value with spaces\n"
+                "version=v0.4.0\narg=--version-specific-option\narg=value with spaces\n"
             ));
         }
         assert_eq!(fs::read_dir(&home).unwrap().count(), 0);

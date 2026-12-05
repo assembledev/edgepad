@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-INSTALLER_VERSION="v0.4.0"
+INSTALLER_VERSION="v0.4.1"
 REPO="${EDGEPAD_REPO:-assembledev/edgepad}"
 VERSION="${EDGEPAD_VERSION:-latest}"
 BIN_DIR="${HOME}/.local/bin"
@@ -9,9 +9,6 @@ CONFIG_HOME="${XDG_CONFIG_HOME:-${HOME}/.config}"
 CONFIG_DIR="${CONFIG_HOME}/edgepad"
 CONFIG_FILE="${CONFIG_DIR}/edgepad.toml"
 REFERENCE_FILE="${CONFIG_DIR}/edgepad.toml.example"
-STARTER_VOLUME=0
-STARTER_BRIGHTNESS=0
-STARTER_NOTIFICATIONS=0
 NEW_CONFIG=0
 SYSTEMD_USER_DIR="${CONFIG_HOME}/systemd/user"
 SERVICE_FILE="${SYSTEMD_USER_DIR}/edgepad.service"
@@ -136,61 +133,32 @@ sudo_remove_file_if_present() {
     return 1
 }
 
-action_available() {
-    (PATH="$SERVICE_PATH" command -v "$1" >/dev/null 2>&1)
-}
-
 write_starter_config() {
-    action_available pamixer && STARTER_VOLUME=1
-    action_available brightnessctl && STARTER_BRIGHTNESS=1
-    if [ "$STARTER_VOLUME" -eq 0 ] && [ "$STARTER_BRIGHTNESS" -eq 0 ]; then
-        if action_available notify-send; then
-            STARTER_NOTIFICATIONS=1
-        else
-            die "No starter tools found (pamixer, brightnessctl or notify-send). Binary and reference installed; configure an action in ${CONFIG_FILE}, then rerun the installer. Service was not started."
-        fi
-    fi
-    {
-        printf 'device = "auto"\n'
-        if [ "$STARTER_VOLUME" -eq 1 ]; then
-            cat <<'EOF'
+    cat <<'EOF' > "$CONFIG_FILE"
+device = "auto"
 
 [[sliders]]
 zone = "left"
-up = ["pamixer", "-i", "3"]
-down = ["pamixer", "-d", "3"]
+up = { key = "KEY_VOLUMEUP" }
+down = { key = "KEY_VOLUMEDOWN" }
 
 [[gestures]]
 zone = "left"
 direction = "tap"
-action = ["pamixer", "-t"]
-EOF
-        fi
-        if [ "$STARTER_BRIGHTNESS" -eq 1 ]; then
-            cat <<'EOF'
+action = { key = "KEY_MUTE" }
 
 [[sliders]]
 zone = "right"
-up = ["brightnessctl", "--class=backlight", "set", "+5%"]
-down = ["brightnessctl", "--class=backlight", "set", "5%-"]
+up = { key = "KEY_BRIGHTNESSUP" }
+down = { key = "KEY_BRIGHTNESSDOWN" }
 EOF
-        fi
-        if [ "$STARTER_NOTIFICATIONS" -eq 1 ]; then
-            cat <<'EOF'
-
-[[sliders]]
-zone = "left"
-up = ["notify-send", "edgepad", "Slide up"]
-down = ["notify-send", "edgepad", "Slide down"]
-
-[[gestures]]
-zone = "left"
-direction = "tap"
-action = ["notify-send", "edgepad", "Tap"]
-EOF
-        fi
-    } > "$CONFIG_FILE"
     NEW_CONFIG=1
+}
+
+print_starter_bindings() {
+    info "Slide along the left edge for volume. Tap it to toggle mute."
+    info "Slide along the right edge for brightness."
+    info "Your desktop handles these gestures like the corresponding keyboard keys."
 }
 
 print_install_finish() {
@@ -198,19 +166,7 @@ print_install_finish() {
     info "Edgepad is running."
     if [ "$NEW_CONFIG" -eq 1 ]; then
         info ""
-        if [ "$STARTER_VOLUME" -eq 1 ]; then
-            info "Left edge: slide up/down for volume; tap to toggle mute."
-        else
-            info "Volume starter omitted: pamixer not found."
-        fi
-        if [ "$STARTER_BRIGHTNESS" -eq 1 ]; then
-            info "Right edge: slide up/down for backlight brightness."
-        else
-            info "Brightness starter omitted: brightnessctl not found."
-        fi
-        if [ "$STARTER_NOTIFICATIONS" -eq 1 ]; then
-            info "Left edge: slide or tap to show test notifications."
-        fi
+        print_starter_bindings
     else
         info "Existing configuration preserved. Inspect it with: ${BIN_DIR}/edgepad status"
     fi
@@ -247,15 +203,12 @@ print_install_dry_run_plan() {
     info "Would copy binary to:"
     info "  ${tmp_dir}/${asset} -> ${BIN_DIR}/edgepad"
     info ""
-    if [ -e "$CONFIG_FILE" ]; then
+    if [ -e "$CONFIG_FILE" ] || [ -L "$CONFIG_FILE" ]; then
         info "Would keep existing config:"
         info "  ${CONFIG_FILE}"
     else
-        info "Would generate ${CONFIG_FILE} using available service-PATH tools:"
-        info "  pamixer: left volume slider and mute tap"
-        info "  brightnessctl: right brightness slider"
-        info "  neither: left notification gestures if notify-send is available"
-        info "  none: leave service unstarted and request a custom configuration"
+        info "Would create ${CONFIG_FILE} with native key bindings."
+        print_starter_bindings
     fi
     info ""
     info "Would install the reference example if absent: ${REFERENCE_FILE}"
@@ -462,8 +415,8 @@ download "${release_base}/edgepad.toml.example" "${tmp_dir}/edgepad.toml.example
 download "${release_base}/checksums" "${tmp_dir}/checksums"
 
 (cd "$tmp_dir" && sha256sum -c checksums)
-# Check action availability in the PATH supplied by this release's service,
-# not the invoking shell's PATH. Expand the service's home specifier literally.
+# Run doctor with the service's PATH so it can resolve custom command bindings.
+# Expand the service's home specifier literally.
 SERVICE_PATH=$(EDGEPAD_INSTALL_HOME="$HOME" awk '
     /^Environment=PATH=/ {
         count++
@@ -479,7 +432,7 @@ run install -Dm0755 "${tmp_dir}/${asset}" "${BIN_DIR}/edgepad"
 if [ ! -e "$REFERENCE_FILE" ]; then
     run install -Dm0644 "${tmp_dir}/edgepad.toml.example" "$REFERENCE_FILE"
 fi
-if [ -e "$CONFIG_FILE" ]; then
+if [ -e "$CONFIG_FILE" ] || [ -L "$CONFIG_FILE" ]; then
     info "Keeping existing config: ${CONFIG_FILE}"
 else
     write_starter_config
