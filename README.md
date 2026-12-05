@@ -36,43 +36,44 @@ Check that edgepad is ready:
 edgepad status
 ```
 
-On a fresh installation, available tools determine the starter bindings:
-
-- `pamixer`: left-edge volume slider and tap to mute;
-- `brightnessctl`: right-edge backlight brightness slider;
-- neither: left-edge test notifications if `notify-send` is available.
-
-The installer prints the gestures it configured. If none of these tools is
-available, it installs the binary and reference example but leaves the service
-unstarted until you supply a configuration. Existing configurations are preserved,
-even when some action tools are missing. The full notification example is saved
-as `~/.config/edgepad/edgepad.toml.example`.
+With a fresh release install of v0.4.1 or later, slide up or down along the
+**left edge** to change volume, or tap it to toggle mute. Slide along the
+**right edge** to change brightness. Edgepad sends keyboard events, so the
+starter works wherever your desktop handles the corresponding media keys.
+These bindings require no helper programs in Edgepad's service path.
 
 If nothing happens, run `edgepad doctor` to check device access, missing commands,
 and service health.
 
 ## Make it yours
 
-Edit `~/.config/edgepad/edgepad.toml`. For example, this complete config makes the
-left edge a volume slider and a tap on the top edge toggle media playback:
+The release installer writes this starter to `~/.config/edgepad/edgepad.toml`:
 
 ```toml
 device = "auto"
 
 [[sliders]]
 zone = "left"
-up = ["pamixer", "-i", "3"]
-down = ["pamixer", "-d", "3"]
+up = { key = "KEY_VOLUMEUP" }
+down = { key = "KEY_VOLUMEDOWN" }
 
 [[gestures]]
-zone = "top"
+zone = "left"
 direction = "tap"
-action = ["playerctl", "play-pause"]
+action = { key = "KEY_MUTE" }
+
+[[sliders]]
+zone = "right"
+up = { key = "KEY_BRIGHTNESSUP" }
+down = { key = "KEY_BRIGHTNESSDOWN" }
 ```
 
-Install `pamixer` and `playerctl` for this example, or replace them with commands
-you use. Each array contains the command followed by its arguments. Edgepad does
-not run commands through a shell.
+You can also bind commands directly. For example, if your desktop has no
+volume-key bindings and you use `pamixer`, set `up = ["pamixer", "-i", "3"]`
+and `down = ["pamixer", "-d", "3"]` on the left slider and
+`action = ["pamixer", "-t"]` on its mute gesture. Each list contains the
+executable and its arguments. The installer also saves a notification-based
+reference config at `~/.config/edgepad/edgepad.toml.example`.
 
 Reload after editing:
 
@@ -107,9 +108,7 @@ chosen `/dev/input/eventX` path in your config, and restart the service. Device
 changes require a restart rather than a reload.
 
 Start it again with `systemctl --user start edgepad.service`.
-[Report a bug](https://github.com/assembledev/edgepad/issues) with the relevant
-logs; the [capture guide](docs/dump-capture.md) explains how to record a gesture
-for debugging.
+The [capture guide](docs/dump-capture.md) explains how to record a gesture for debugging.
 
 ## Uninstall
 
@@ -129,9 +128,13 @@ Your config is kept. Add `--purge` to remove it too.
 - [Input forwarding](docs/passthrough-uinput.md), [double-tap recognition](docs/double-tap.md),
   and [replay format](docs/replay-format.md) — implementation and testing.
 
-## Development
+## Contributing
 
-From a checkout, run `nix develop` to get the Rust toolchain, then:
+[Bug reports](https://github.com/assembledev/edgepad/issues) and pull requests are welcome.
+For a touchpad issue, include your touchpad model, desktop or compositor, and
+the gesture that reproduces it.
+
+To try a change locally, run `nix develop` from your checkout, then run the checks below.
 
 ```bash
 cargo build --locked
@@ -139,6 +142,9 @@ cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
+
+When your change is ready, [open a pull request](https://github.com/assembledev/edgepad/compare)
+and mention how you tested it.
 
 ## License
 
