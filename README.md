@@ -4,6 +4,8 @@ Touchpad edge gestures for Linux/Wayland. Use the edges to control volume, adjus
 brightness, switch workspaces, or run any command. The center stays available for
 normal pointer movement.
 
+https://github.com/user-attachments/assets/a9124742-9b07-4baa-a3df-e59eab391590
+
 Gestures start with a finger on the touchpad's left, right, top, or bottom edge.
 Swipes, taps, and double taps run an action when you lift your finger; sliders
 repeat an action as you move along an edge.
