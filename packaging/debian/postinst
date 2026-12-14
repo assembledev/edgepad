@@ -1,0 +1,36 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = configure ]; then
+    # Follow the system preset on install and preserve admin changes on upgrade.
+    if deb-systemd-helper --quiet --user was-enabled edgepad.service; then
+        deb-systemd-helper --user enable edgepad.service
+    else
+        deb-systemd-helper --user update-state edgepad.service
+    fi
+
+    [ -d /run/systemd/system ] || exit 0
+    /usr/lib/systemd/systemd-modules-load edgepad.conf || true
+    udevadm control --reload || true
+    udevadm trigger --settle --action=change --subsystem-match=input --property-match=ID_INPUT_TOUCHPAD=1 || true
+    udevadm trigger --settle --action=change --subsystem-match=misc --sysname-match=uinput || true
+    deb-systemd-invoke --user daemon-reload || true
+
+    # dpkg passes the previously configured version on upgrade.
+    action=start
+    if [ -n "${2:-}" ]; then
+        action=restart
+    fi
+    # deb-systemd-invoke --user would start the daemon for text-only users too.
+    # Filter here so compositors without graphical-session.target can start it manually.
+    if [ -x /usr/sbin/policy-rc.d ]; then
+        /usr/sbin/policy-rc.d edgepad.service "$action" || [ "$?" = 104 ] || exit 0
+    fi
+    loginctl list-users --no-legend --no-pager | while read -r uid _; do
+        set -- systemctl --user --machine="$uid@.host" --quiet
+        if "$@" is-active edgepad.service ||
+            { "$@" is-active graphical-session.target && "$@" is-enabled edgepad.service; }; then
+            "$@" "$action" edgepad.service || true
+        fi
+    done
+fi
