@@ -1,0 +1,12 @@
+Package: edgepad
+Version: @version@
+Section: utils
+Priority: optional
+Architecture: amd64
+Maintainer: assembledev <299203145+assembledev@users.noreply.github.com>
+Homepage: https://github.com/assembledev/edgepad
+Depends: systemd, libpam-systemd, udev, init-system-helpers (>= 1.66), procps
+Description: Touchpad edge gestures for Linux desktops
+ Slide along the left edge of your touchpad to adjust volume or the right
+ edge to adjust brightness. Assign keys or commands to swipes, taps and
+ double taps on any edge.

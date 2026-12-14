@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-INSTALLER_VERSION="v0.4.1"
+INSTALLER_VERSION="v0.4.2"
 REPO="${EDGEPAD_REPO:-assembledev/edgepad}"
 VERSION="${EDGEPAD_VERSION:-latest}"
 BIN_DIR="${HOME}/.local/bin"
@@ -133,28 +133,6 @@ sudo_remove_file_if_present() {
     return 1
 }
 
-write_starter_config() {
-    cat <<'EOF' > "$CONFIG_FILE"
-device = "auto"
-
-[[sliders]]
-zone = "left"
-up = { key = "KEY_VOLUMEUP" }
-down = { key = "KEY_VOLUMEDOWN" }
-
-[[gestures]]
-zone = "left"
-direction = "tap"
-action = { key = "KEY_MUTE" }
-
-[[sliders]]
-zone = "right"
-up = { key = "KEY_BRIGHTNESSUP" }
-down = { key = "KEY_BRIGHTNESSDOWN" }
-EOF
-    NEW_CONFIG=1
-}
-
 print_starter_bindings() {
     info "Slide along the left edge for volume. Tap it to toggle mute."
     info "Slide along the right edge for brightness."
@@ -194,6 +172,7 @@ print_install_dry_run_plan() {
     info "  ${asset} -> ${tmp_dir}/${asset}"
     info "  70-edgepad.rules -> ${tmp_dir}/70-edgepad.rules"
     info "  edgepad.service -> ${tmp_dir}/edgepad.service"
+    info "  edgepad.toml -> ${tmp_dir}/edgepad.toml"
     info "  edgepad.toml.example -> ${tmp_dir}/edgepad.toml.example"
     info "  checksums -> ${tmp_dir}/checksums"
     info ""
@@ -411,6 +390,7 @@ info "Installing edgepad from ${release_base}"
 download "${release_base}/${asset}" "${tmp_dir}/${asset}"
 download "${release_base}/70-edgepad.rules" "${tmp_dir}/70-edgepad.rules"
 download "${release_base}/edgepad.service" "${tmp_dir}/edgepad.service"
+download "${release_base}/edgepad.toml" "${tmp_dir}/edgepad.toml"
 download "${release_base}/edgepad.toml.example" "${tmp_dir}/edgepad.toml.example"
 download "${release_base}/checksums" "${tmp_dir}/checksums"
 
@@ -435,7 +415,8 @@ fi
 if [ -e "$CONFIG_FILE" ] || [ -L "$CONFIG_FILE" ]; then
     info "Keeping existing config: ${CONFIG_FILE}"
 else
-    write_starter_config
+    run install -Dm0644 "${tmp_dir}/edgepad.toml" "$CONFIG_FILE"
+    NEW_CONFIG=1
 fi
 
 check_result=0

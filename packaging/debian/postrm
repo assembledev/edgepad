@@ -1,0 +1,15 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = purge ] && command -v deb-systemd-helper >/dev/null; then
+    deb-systemd-helper --user purge edgepad.service
+fi
+
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+    deb-systemd-invoke --user daemon-reload || true
+    udevadm control --reload || true
+    udevadm trigger --action=change --subsystem-match=input --property-match=ID_INPUT_TOUCHPAD=1 || true
+    udevadm trigger --action=change --subsystem-match=misc --sysname-match=uinput || true
+    # Existing device ACLs can outlive the rule. Other software may share them.
+    echo "Edgepad: reboot to clear any remaining touchpad and uinput permissions." >&2
+fi

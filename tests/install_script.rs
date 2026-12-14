@@ -205,6 +205,11 @@ esac
         ),
     )
     .expect("service should be written");
+    fs::write(
+        assets.join("edgepad.toml"),
+        include_str!("../packaging/edgepad.toml"),
+    )
+    .expect("starter should be written");
     fs::write(assets.join("edgepad.toml.example"), "device = \"auto\"\n")
         .expect("config should be written");
     write_checksums(&assets);
@@ -412,6 +417,7 @@ fn write_checksums(assets: &Path) {
             "edgepad-x86_64-unknown-linux-musl",
             "70-edgepad.rules",
             "edgepad.service",
+            "edgepad.toml",
             "edgepad.toml.example",
         ])
         .output()

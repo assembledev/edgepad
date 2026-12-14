@@ -10,7 +10,16 @@ Gestures start with a finger on the touchpad's left, right, top, or bottom edge.
 Swipes, taps, and double taps run an action when you lift your finger; sliders
 repeat an action as you move along an edge.
 
-## Install (latest tagged release)
+## Install
+
+### Debian 13+ and Ubuntu 24.04+ (amd64)
+
+Download the `.deb` from the [latest release](https://github.com/assembledev/edgepad/releases/latest)
+and open it in your software installer.
+
+If you used `install.sh`, [uninstall that copy](#shell-script) first.
+
+### Shell installer
 
 On an **x86_64 Linux desktop with systemd**, run:
 
@@ -21,59 +30,32 @@ curl -fsSL https://raw.githubusercontent.com/assembledev/edgepad/main/install.sh
 The installer puts `edgepad` in `~/.local/bin`, creates a config, sets up device
 access, and starts a user service. It asks for `sudo` to install the udev rules.
 
-To preview the changes, append `-s -- --dry-run` to `sh`. Run the installer again
-to update; it keeps your config.
-Set `EDGEPAD_VERSION` to select a specific release instead.
+Run the installer again to update. To preview changes, append
+`-s -- --dry-run` to `sh`. Set `EDGEPAD_VERSION` to install a specific release.
 
-**NixOS:** follow the [Nix setup](docs/nix.md). Use both the NixOS module for
+### NixOS
+
+Follow the [Nix setup](docs/nix.md). Use both the NixOS module for
 device access and the Home Manager module for configuration and the user service.
 
 ## Try it
 
-Check that edgepad is ready:
+Slide up or down along the **left edge** to adjust volume, or tap it to
+toggle mute. Slide along the **right edge** to adjust brightness.
 
-```bash
-edgepad status
-```
+Run `edgepad status` to check the service and see which edges are active.
 
-With the installer defaults, slide up or down along the **left edge** to change
-volume, or tap it to toggle mute. Slide along the **right edge** to change
-brightness. Edgepad sends keyboard events, so the starter works wherever your
-desktop handles the corresponding media keys.
-These bindings require no helper programs in Edgepad's service path.
+## Configure gestures
 
-If nothing happens, run `edgepad doctor` to check device access, missing commands,
-and service health.
-
-## Make it yours
-
-The release installer writes this starter to `~/.config/edgepad/edgepad.toml`:
+To play or pause media with a tap on the **top edge**, append this to
+`~/.config/edgepad/edgepad.toml`:
 
 ```toml
-device = "auto"
-
-[[sliders]]
-zone = "left"
-up = { key = "KEY_VOLUMEUP" }
-down = { key = "KEY_VOLUMEDOWN" }
-
 [[gestures]]
-zone = "left"
+zone = "top"
 direction = "tap"
-action = { key = "KEY_MUTE" }
-
-[[sliders]]
-zone = "right"
-up = { key = "KEY_BRIGHTNESSUP" }
-down = { key = "KEY_BRIGHTNESSDOWN" }
+action = { key = "KEY_PLAYPAUSE" }
 ```
-
-You can also bind commands directly. For example, if your desktop has no
-volume-key bindings and you use `pamixer`, set `up = ["pamixer", "-i", "3"]`
-and `down = ["pamixer", "-d", "3"]` on the left slider and
-`action = ["pamixer", "-t"]` on its mute gesture. Each list contains the
-executable and its arguments. The installer also saves a notification-based
-reference config at `~/.config/edgepad/edgepad.toml.example`.
 
 Reload after editing:
 
@@ -84,45 +66,52 @@ systemctl --user reload edgepad.service
 If the config is invalid, edgepad keeps the previous one and logs the error.
 Home Manager users should edit their Nix configuration and apply it instead.
 
-See the [configuration guide](docs/configuration.md) for swipes, double taps,
-edge widths, and sensitivity settings, or start from the
-[full example config](examples/edgepad.toml.example).
+See the [default bindings](packaging/edgepad.toml) or the
+[configuration guide](docs/configuration.md) for custom commands, swipes,
+double taps, and sensitivity settings.
 
 ## Troubleshooting
 
-If pointer movement behaves incorrectly, stop edgepad to release the touchpad:
+If the pointer misbehaves, stop Edgepad to release the touchpad.
 
 ```bash
 systemctl --user stop edgepad.service
 ```
 
-For other problems, check the diagnostics and logs:
+Start it again with `systemctl --user start edgepad.service`.
+
+For other problems, check the diagnostics and logs.
 
 ```bash
 edgepad doctor
 journalctl --user -u edgepad.service -b
 ```
 
-If more than one touchpad is found, run `edgepad devices`, set `device` to the
-chosen `/dev/input/eventX` path in your config, and restart the service. Device
-changes require a restart rather than a reload.
+If Edgepad finds multiple touchpads, run `edgepad devices`, set `device` to
+the desired `/dev/input/eventX` path, then run `systemctl --user restart edgepad.service`.
 
-Start it again with `systemctl --user start edgepad.service`.
 The [capture guide](docs/dump-capture.md) explains how to record a gesture for debugging.
 
 ## Uninstall
 
-For installations made with the release installer:
+Both uninstall methods keep your config.
+
+### Debian package
+
+Remove `edgepad` in your software manager or run `sudo apt remove edgepad`.
+Reboot to clear any remaining device permissions.
+
+### Shell script
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/assembledev/edgepad/main/install.sh | sh -s -- --uninstall
 ```
 
-Your config is kept. Add `--purge` to remove it too.
+Add `--purge` to delete your config too.
 
 ## Further reading
 
-- [Configuration](docs/configuration.md) — gesture bindings and tuning.
+- [Configuration](docs/configuration.md) and [example config](examples/edgepad.toml.example).
 - [Nix](docs/nix.md) — installation, modules, and development shell.
 - [Device discovery](docs/device-discovery.md) and [event capture](docs/dump-capture.md).
 - [Input forwarding](docs/passthrough-uinput.md), [double-tap recognition](docs/double-tap.md),

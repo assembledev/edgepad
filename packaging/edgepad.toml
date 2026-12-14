@@ -1,0 +1,16 @@
+device = "auto"
+
+[[sliders]]
+zone = "left"
+up = { key = "KEY_VOLUMEUP" }
+down = { key = "KEY_VOLUMEDOWN" }
+
+[[gestures]]
+zone = "left"
+direction = "tap"
+action = { key = "KEY_MUTE" }
+
+[[sliders]]
+zone = "right"
+up = { key = "KEY_BRIGHTNESSUP" }
+down = { key = "KEY_BRIGHTNESSDOWN" }
