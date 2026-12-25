@@ -5,7 +5,9 @@ Edgepad reads `~/.config/edgepad/edgepad.toml`, or
 `edgepad daemon --config <file>` to select another file for a foreground run.
 The release installer records the resolved config path in the user service. If you
 change `XDG_CONFIG_HOME`, run the installer again to update that path.
-For declarative configuration, see the [Home Manager setup](nix.md).
+
+The [built-in NixOS module](nix.md) generates `/etc/edgepad/<username>.toml`
+from `services.edgepad.users.<name>.settings`.
 
 The [example config](../examples/edgepad.toml.example) has bindings for all four
 edges using notification commands. Replace those commands with your own.
@@ -206,6 +208,9 @@ release. See [double-tap recognition](double-tap.md) for the full behavior.
 
 ## Apply changes
 
+On NixOS, edit the settings in Nix and rebuild.
+For a manually edited TOML file, reload the service:
+
 ```bash
 systemctl --user reload edgepad.service
 ```
@@ -219,9 +224,6 @@ journalctl --user -u edgepad.service -b
 
 A reload waits for active touches and pending tap sequences to finish. Changing
 `device` or `palm_rejection` requires `systemctl --user restart edgepad.service`.
-
-Home Manager applies recognition and binding changes with a reload when you
-activate the new generation. Package, device, or palm-rejection changes restart the service.
 
 ## Check without starting the daemon
 

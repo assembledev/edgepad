@@ -11,10 +11,7 @@ let
   defaultPackage = self.packages.${pkgs.stdenv.hostPlatform.system}.edgepad;
   udevRules =
     if cfg.accessMode == "uaccess" then
-      ''
-        SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_TOUCHPAD}=="1", TAG+="uaccess"
-        SUBSYSTEM=="misc", KERNEL=="uinput", TAG+="uaccess", OPTIONS+="static_node=uinput"
-      ''
+      builtins.readFile ../packaging/70-edgepad.rules
     else
       ''
         KERNEL=="uinput", GROUP="${cfg.inputGroup}", MODE="0660", OPTIONS+="static_node=uinput"
@@ -26,6 +23,9 @@ let
   };
 in
 {
+  # The built-in module uses a different services.edgepad.users type.
+  disabledModules = [ "services/hardware/edgepad.nix" ];
+
   options.services.edgepad = {
     enable = lib.mkEnableOption "system support for the edgepad user-session daemon";
 
@@ -75,6 +75,9 @@ in
   config = lib.mkIf cfg.enable (
     lib.mkMerge [
       {
+        warnings = [
+          "Edgepad is now in nixpkgs. The built-in NixOS module replaces both deprecated flake modules.\nMigration: https://github.com/assembledev/edgepad/blob/main/docs/nix.md#migrating-from-the-flake-modules"
+        ];
         environment.systemPackages = [ cfg.package ];
         boot.kernelModules = [ "uinput" ];
         services.udev.packages = lib.mkIf cfg.enableUdevRules [ udevRulesPackage ];

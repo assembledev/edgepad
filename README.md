@@ -35,8 +35,7 @@ Run the installer again to update. To preview changes, append
 
 ### NixOS
 
-Follow the [Nix setup](docs/nix.md). Use both the NixOS module for
-device access and the Home Manager module for configuration and the user service.
+On `nixos-unstable`, enable [`services.edgepad`](docs/nix.md) in your NixOS configuration.
 
 ## Try it
 
@@ -44,6 +43,7 @@ Slide up or down along the **left edge** to adjust volume, or tap it to
 toggle mute. Slide along the **right edge** to adjust brightness.
 
 Run `edgepad status` to check the service and see which edges are active.
+With the built-in NixOS module, pass `--config "/etc/edgepad/$USER.toml"` to `status` and `doctor`.
 
 ## Configure gestures
 
@@ -64,7 +64,7 @@ systemctl --user reload edgepad.service
 ```
 
 If the config is invalid, edgepad keeps the previous one and logs the error.
-Home Manager users should edit their Nix configuration and apply it instead.
+On NixOS, edit your [Nix configuration](docs/nix.md) and rebuild instead.
 
 See the [default bindings](packaging/edgepad.toml) or the
 [configuration guide](docs/configuration.md) for custom commands, swipes,
@@ -94,7 +94,7 @@ The [capture guide](docs/dump-capture.md) explains how to record a gesture for d
 
 ## Uninstall
 
-Both uninstall methods keep your config.
+On NixOS, remove `services.edgepad` and rebuild.
 
 ### Debian package
 
@@ -112,7 +112,7 @@ Add `--purge` to delete your config too.
 ## Further reading
 
 - [Configuration](docs/configuration.md) and [example config](examples/edgepad.toml.example).
-- [Nix](docs/nix.md) — installation, modules, and development shell.
+- [NixOS](docs/nix.md) — installation and configuration.
 - [Device discovery](docs/device-discovery.md) and [event capture](docs/dump-capture.md).
 - [Input forwarding](docs/passthrough-uinput.md), [double-tap recognition](docs/double-tap.md),
   and [replay format](docs/replay-format.md) — implementation and testing.
