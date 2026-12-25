@@ -127,6 +127,76 @@ fn native_startup_failure_is_retryable_without_hardware() {
 }
 
 #[test]
+fn shortcuts_use_one_queue_slot_and_release_in_reverse_order() {
+    let config = crate::config::EdgepadConfig::parse(
+        r#"
+[[gestures]]
+zone = "top"
+direction = "tap"
+action = { keys = ["KEY_LEFTALT", "KEY_LEFT"] }
+
+[[sliders]]
+zone = "bottom"
+left = { keys = ["KEY_LEFTCTRL", "KEY_LEFTSHIFT", "KEY_TAB"] }
+right = { keys = ["KEY_LEFTCTRL", "KEY_TAB"] }
+on_release = { keys = ["KEY_LEFTCTRL", "KEY_ENTER"] }
+"#,
+    )
+    .unwrap();
+    let state = Arc::new(DeviceState::default());
+    let (sender, receiver) = mpsc::channel();
+    let mut dispatcher = ActionDispatcher::with_runner_and_factory(
+        config.gestures,
+        config.sliders,
+        4,
+        RecordingRunner {
+            sender,
+            status: ActionCommandStatus::success(),
+        },
+        factory(state.clone()),
+        Duration::ZERO,
+    )
+    .unwrap();
+    dispatcher.prepare_media_keyboard().unwrap();
+    dispatcher.dispatch_gesture(gesture(Zone::Top, GestureDirection::Tap));
+    dispatcher.dispatch_slider_step(slider_step(Zone::Bottom, SliderDirection::Left));
+    dispatcher.reconfigure(vec![], vec![]).unwrap();
+    dispatcher.dispatch_slider_end(SliderEnd {
+        zone: Zone::Bottom,
+        slot: 0,
+        tracking_id: 42,
+        kind: SliderEndKind::Release,
+    });
+    wait_until(|| dispatcher.stats().succeeded_keys == 3);
+    let stats = dispatcher.shutdown();
+    assert_eq!(stats.queued_keys, 3);
+    assert_eq!(stats.queued_commands, 0);
+    assert!(receiver.try_recv().is_err());
+    assert_eq!(state.created.load(Ordering::SeqCst), 1);
+    use evdev::KeyCode as K;
+    assert_eq!(
+        *state.events.lock().unwrap(),
+        [
+            (K::KEY_LEFTALT, 1),
+            (K::KEY_LEFT, 1),
+            (K::KEY_LEFT, 0),
+            (K::KEY_LEFTALT, 0),
+            (K::KEY_LEFTCTRL, 1),
+            (K::KEY_LEFTSHIFT, 1),
+            (K::KEY_TAB, 1),
+            (K::KEY_TAB, 0),
+            (K::KEY_LEFTSHIFT, 0),
+            (K::KEY_LEFTCTRL, 0),
+            (K::KEY_LEFTCTRL, 1),
+            (K::KEY_ENTER, 1),
+            (K::KEY_ENTER, 0),
+            (K::KEY_LEFTCTRL, 0),
+        ]
+        .map(|(key, value)| (key.0, value))
+    );
+}
+
+#[test]
 fn queued_keys_and_old_slider_hooks_survive_removing_bindings() {
     let state = Arc::new(DeviceState::default());
     let (started_tx, started_rx) = mpsc::channel();

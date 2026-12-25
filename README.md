@@ -67,8 +67,8 @@ If the config is invalid, edgepad keeps the previous one and logs the error.
 On NixOS, edit your [Nix configuration](docs/nix.md) and rebuild instead.
 
 See the [default bindings](packaging/edgepad.toml) or the
-[configuration guide](docs/configuration.md) for custom commands, swipes,
-double taps, and sensitivity settings.
+[configuration guide](docs/configuration.md) for keyboard shortcuts, custom
+commands, swipes, double taps, and sensitivity settings.
 
 ## Troubleshooting
 

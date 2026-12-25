@@ -152,6 +152,7 @@ zone = "left"
 up = { key = "KEY_VOLUMEUP" }
 down = { key = "KEY_VOLUMEDOWN" }
 on_release = { key = "KEY_MUTE" }
+on_cancel = { keys = ["KEY_LEFTCTRL", "KEY_Z"] }
 "#,
     )
     .unwrap();
@@ -164,4 +165,8 @@ on_release = { key = "KEY_MUTE" }
                 && check.detail.contains("left.on_release"))
     );
     assert!(command_usages(&config).is_empty());
+    assert!(checks
+        .iter()
+        .any(|check| check.detail.contains("KEY_LEFTCTRL+KEY_Z")
+            && check.detail.contains("left.on_cancel")));
 }
