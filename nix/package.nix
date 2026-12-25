@@ -29,6 +29,10 @@ rustPlatform.buildRustPackage {
 
   doCheck = true;
 
+  postInstall = ''
+    install -Dm644 packaging/70-edgepad.rules "$out/lib/udev/rules.d/70-edgepad.rules"
+  '';
+
   meta = {
     description = "Correctness-first Linux touchpad edge gesture daemon";
     homepage = "https://github.com/assembledev/edgepad";

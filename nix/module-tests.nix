@@ -5,8 +5,10 @@
 }:
 
 let
+  warnings = lib.mkOption { type = lib.types.listOf lib.types.str; };
   nixosBaseModule = {
     options = {
+      inherit warnings;
       environment.systemPackages = lib.mkOption {
         type = lib.types.listOf lib.types.package;
         default = [ ];
@@ -42,9 +44,15 @@ let
     lib.evalModules {
       specialArgs = {
         inherit pkgs;
+        modulesPath = "/nixos/modules";
       };
 
       modules = [
+        # Also exercise the collision on nixpkgs pins without Edgepad.
+        {
+          key = "/nixos/modules/services/hardware/edgepad.nix";
+          options.services.edgepad.enable = lib.mkEnableOption "Edgepad";
+        }
         (import ./nixos-module.nix self)
         nixosBaseModule
         {
@@ -72,6 +80,7 @@ let
       (import ./home-manager-module.nix self)
       {
         options = {
+          inherit warnings;
           home.packages = lib.mkOption {
             type = lib.types.listOf lib.types.package;
             default = [ ];
@@ -198,6 +207,8 @@ let
   groupUdevRulesPackage = lib.head nixosGroupEval.config.services.udev.packages;
 
   checked =
+    assert lib.hasInfix "deprecated" (lib.head nixosUaccessEval.config.warnings);
+    assert lib.hasInfix "deprecated" (lib.head homeEval.config.warnings);
     assert (lib.head homeWithoutHooksEval.config.services.edgepad.sliders).onRelease == null;
     assert (lib.head homeWithoutHooksEval.config.services.edgepad.sliders).onCancel == null;
     assert lib.elem "uinput" nixosUaccessEval.config.boot.kernelModules;
@@ -223,6 +234,7 @@ let
     assert lib.all (entry: entry.assertion) homeEval.config.assertions;
     pkgs.runCommand "edgepad-module-tests" { } ''
       set -eu
+      cmp ${../packaging/70-edgepad.rules} ${nixosUaccessEval.config.services.edgepad.package}/lib/udev/rules.d/70-edgepad.rules
       ! grep -F "on_release" ${homeWithoutHooksFile}
       ! grep -F "on_cancel" ${homeWithoutHooksFile}
       grep -F 'device = "auto"' ${homeConfigFile}

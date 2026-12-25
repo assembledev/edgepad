@@ -4,7 +4,7 @@ self:
   lib,
   pkgs,
   ...
-}:
+}@args:
 
 let
   cfg = config.services.edgepad;
@@ -285,6 +285,12 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    # The legacy NixOS module already warns when both modules are used together.
+    warnings =
+      lib.optional
+        (!(args ? osConfig.services.edgepad.accessMode && args.osConfig.services.edgepad.enable))
+        "Edgepad is now in nixpkgs. The built-in NixOS module replaces both deprecated flake modules.\nMigration: https://github.com/assembledev/edgepad/blob/main/docs/nix.md#migrating-from-the-flake-modules";
+
     assertions = [
       {
         assertion = cfg.tapMinDurationMs < cfg.tapMaxDurationMs;
