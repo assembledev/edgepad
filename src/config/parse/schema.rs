@@ -67,7 +67,8 @@ pub(super) struct RawLogAction {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct RawKeyAction {
-    pub(super) key: String,
+#[serde(untagged, deny_unknown_fields)]
+pub(super) enum RawKeyAction {
+    Single { key: String },
+    Chord { keys: Vec<String> },
 }

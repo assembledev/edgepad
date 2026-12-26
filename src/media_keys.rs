@@ -1,4 +1,4 @@
-//! Native media-key actions through an independent uinput keyboard.
+//! Native keys and shortcuts through an independent uinput keyboard.
 use std::fmt;
 use std::io;
 use std::sync::Arc;
@@ -108,7 +108,7 @@ impl MediaKeys {
         Ok(())
     }
 
-    pub(crate) fn press(&mut self, key: MediaKey) -> Result<(), String> {
+    pub(crate) fn press(&mut self, keys: &[MediaKey]) -> Result<(), String> {
         self.prepare()?;
         // Give udev/libinput time to discover a newly created device. This is
         // a bounded best effort, not a compositor readiness handshake.
@@ -116,16 +116,8 @@ impl MediaKeys {
             thread::sleep(ready_at.saturating_duration_since(Instant::now()));
         }
         let device = self.device.as_mut().expect("prepared media keyboard");
-        let down = InputEvent::new(EventType::KEY.0, key.code().0, 1);
-        let up = InputEvent::new(EventType::KEY.0, key.code().0, 0);
-        // Each emit ends in SYN_REPORT. Attempt release even if pressing
-        // failed, since a partial write might have delivered the down event.
-        let result = device
-            .emit(&[down])
-            .map_err(|err| format!("key down: {err}"))
-            .and_then(|()| device.emit(&[up]).map_err(|err| format!("key up: {err}")));
+        let result = emit_shortcut(device.as_mut(), keys);
         if result.is_err() {
-            let _ = device.emit(&[up]);
             // Do not replay a possibly delivered key. Closing the device
             // removes its pressed state; the next action creates a fresh one.
             self.device = None;
@@ -133,6 +125,31 @@ impl MediaKeys {
         }
         result
     }
+}
+
+fn emit_shortcut(device: &mut dyn MediaEventDevice, keys: &[MediaKey]) -> Result<(), String> {
+    let mut emit = |key: MediaKey, value| {
+        device.emit(&[InputEvent::new(EventType::KEY.0, key.code().0, value)])
+    };
+    let mut held = 0;
+    let mut result = Ok(());
+    for &key in keys {
+        // A failed write may have sent the key but not its SYN_REPORT.
+        held += 1;
+        if let Err(err) = emit(key, 1) {
+            result = Err(format!("key down {}: {err}", key.name()));
+            break;
+        }
+    }
+    for &key in keys[..held].iter().rev() {
+        if let Err(err) = emit(key, 0) {
+            let _ = emit(key, 0);
+            if result.is_ok() {
+                result = Err(format!("key up {}: {err}", key.name()));
+            }
+        }
+    }
+    result
 }
 
 #[cfg(test)]
@@ -190,22 +207,50 @@ mod tests {
 
     struct Recorder {
         events: Arc<Mutex<Vec<(u16, u16, i32)>>>,
-        fail_release: bool,
+        fail_at: Option<usize>,
     }
 
     impl MediaEventDevice for Recorder {
         fn emit(&mut self, events: &[InputEvent]) -> io::Result<()> {
             assert_eq!(events.len(), 1);
             let event = events[0];
-            self.events
-                .lock()
-                .unwrap()
-                .push((event.event_type().0, event.code(), event.value()));
-            if event.value() == 0 && self.fail_release {
-                self.fail_release = false;
-                return Err(io::Error::other("injected release failure"));
+            let mut recorded = self.events.lock().unwrap();
+            recorded.push((event.event_type().0, event.code(), event.value()));
+            if self.fail_at == Some(recorded.len()) {
+                return Err(io::Error::other("injected write failure"));
             }
             Ok(())
+        }
+    }
+
+    #[test]
+    fn shortcut_failure_releases_only_attempted_keys_and_never_replays() {
+        let keys = [
+            KeyCode::KEY_LEFTCTRL,
+            KeyCode::KEY_LEFTSHIFT,
+            KeyCode::KEY_TAB,
+        ]
+        .map(MediaKey);
+        for (fail_at, expected) in [
+            (2, vec![(0, 1), (1, 1), (1, 0), (0, 0)]),
+            (
+                5,
+                vec![(0, 1), (1, 1), (2, 1), (2, 0), (1, 0), (1, 0), (0, 0)],
+            ),
+        ] {
+            let events = Arc::new(Mutex::new(Vec::new()));
+            let mut recorder = Recorder {
+                events: events.clone(),
+                fail_at: Some(fail_at),
+            };
+            assert!(emit_shortcut(&mut recorder, &keys).is_err());
+            assert_eq!(
+                *events.lock().unwrap(),
+                expected
+                    .into_iter()
+                    .map(|(i, v): (usize, i32)| (EventType::KEY.0, keys[i].code().0, v))
+                    .collect::<Vec<_>>()
+            );
         }
     }
 
@@ -219,7 +264,7 @@ mod tests {
             move || -> Result<Box<dyn MediaEventDevice>, String> {
                 Ok(Box::new(Recorder {
                     events: events.clone(),
-                    fail_release: created.fetch_add(1, Ordering::SeqCst) == 0,
+                    fail_at: (created.fetch_add(1, Ordering::SeqCst) == 0).then_some(2),
                 }))
             }
         });
@@ -227,10 +272,10 @@ mod tests {
         keys.prepare().unwrap();
         assert_eq!(created.load(Ordering::SeqCst), 1);
         let key = MediaKey::parse("KEY_VOLUMEUP").unwrap();
-        assert!(keys.press(key).is_err());
+        assert!(keys.press(&[key]).is_err());
         assert!(keys.device.is_none());
-        keys.press(key).unwrap();
-        keys.press(key).unwrap();
+        keys.press(&[key]).unwrap();
+        keys.press(&[key]).unwrap();
         assert_eq!(created.load(Ordering::SeqCst), 2);
         assert_eq!(
             *events.lock().unwrap(),
@@ -243,6 +288,6 @@ mod tests {
     fn live_media_keyboard_can_emit_key_press() {
         let mut keys = MediaKeys::new(Arc::new(create_keyboard), Duration::from_millis(100));
         keys.prepare().unwrap();
-        keys.press(MediaKey::parse("KEY_MUTE").unwrap()).unwrap();
+        keys.press(&[MediaKey::parse("KEY_MUTE").unwrap()]).unwrap();
     }
 }

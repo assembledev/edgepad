@@ -176,9 +176,9 @@ impl ActionDispatcher {
                     self.worker.reserve()
                 };
                 if !occupied && terminal.is_none() {
-                    self.worker
-                        .stats
-                        .increment_dropped(slider.action_for(step.direction).media_key().is_some());
+                    self.worker.stats.increment_dropped(
+                        slider.action_for(step.direction).native_keys().is_some(),
+                    );
                 }
                 if terminal.is_some()
                     && !self.worker.enqueue(
@@ -332,15 +332,21 @@ impl MediaLifecycle {
     }
 
     fn action(&self, action: &ActionConfig) -> QueuedAction {
+        let keyboard = || {
+            self.active
+                .as_ref()
+                .expect("native binding has a keyboard")
+                .clone()
+        };
         match action {
             ActionConfig::Command { argv } => QueuedAction::Command(argv.clone()),
             ActionConfig::Key { key } => QueuedAction::Key {
                 key: *key,
-                keyboard: self
-                    .active
-                    .as_ref()
-                    .expect("native binding has a keyboard")
-                    .clone(),
+                keyboard: keyboard(),
+            },
+            ActionConfig::Chord { keys } => QueuedAction::Chord {
+                keys: keys.clone(),
+                keyboard: keyboard(),
             },
             ActionConfig::Log => unreachable!("log actions are handled before queueing"),
         }

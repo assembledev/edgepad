@@ -7,9 +7,10 @@ use std::sync::{
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use super::command::{ActionCommand, ActionSource, QueuedAction};
+use super::command::{ActionCommand, ActionSource, KeyboardHandle, QueuedAction};
 use super::stats::SharedActionStats;
-use super::{ActionCommandRunner, ActionDispatcherStats, ActionShutdownToken};
+use super::{ActionCommandRunner, ActionCommandStatus, ActionDispatcherStats, ActionShutdownToken};
+use crate::media_keys::MediaKey;
 
 const ACTION_WORKER_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(1);
 const ACTION_WORKER_SHUTDOWN_JOIN_POLL_INTERVAL: Duration = Duration::from_millis(10);
@@ -195,11 +196,8 @@ fn run_action_worker<R>(
         stats.increment_started(native_key);
         let result = match &command.action {
             QueuedAction::Command(argv) => runner.run(argv, &shutdown),
-            QueuedAction::Key { key, keyboard } => keyboard
-                .lock()
-                .map_err(|_| "media keyboard lock poisoned".to_string())
-                .and_then(|mut keyboard| keyboard.press(*key))
-                .map(|()| super::ActionCommandStatus::success()),
+            QueuedAction::Key { key, keyboard } => press_keys(keyboard, std::slice::from_ref(key)),
+            QueuedAction::Chord { keys, keyboard } => press_keys(keyboard, keys),
         };
         match result {
             Ok(status) if status.success => stats.increment_succeeded(native_key),
@@ -219,6 +217,14 @@ fn run_action_worker<R>(
             }
         }
     }
+}
+
+fn press_keys(keyboard: &KeyboardHandle, keys: &[MediaKey]) -> Result<ActionCommandStatus, String> {
+    keyboard
+        .lock()
+        .map_err(|_| "media keyboard lock poisoned".to_string())?
+        .press(keys)?;
+    Ok(ActionCommandStatus::success())
 }
 
 fn wait_for_action_worker_shutdown(worker: &JoinHandle<()>, timeout: Duration) -> bool {

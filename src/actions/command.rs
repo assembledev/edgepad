@@ -63,11 +63,15 @@ pub(super) enum QueuedAction {
         key: MediaKey,
         keyboard: KeyboardHandle,
     },
+    Chord {
+        keys: Arc<[MediaKey]>,
+        keyboard: KeyboardHandle,
+    },
 }
 
 impl QueuedAction {
     pub fn is_key(&self) -> bool {
-        matches!(self, Self::Key { .. })
+        matches!(self, Self::Key { .. } | Self::Chord { .. })
     }
 }
 

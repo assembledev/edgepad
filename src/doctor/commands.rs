@@ -38,8 +38,13 @@ fn check_with_path(config: &EdgepadConfig, search_path: Option<&OsStr>) -> Vec<D
     }
     let mut keys = BTreeMap::<String, Vec<String>>::new();
     for (label, action) in binding_actions(config) {
-        if let Some(key) = action.media_key() {
-            keys.entry(key.name()).or_default().push(label);
+        if let Some(chord) = action.native_keys() {
+            let name = chord
+                .iter()
+                .map(|key| key.name())
+                .collect::<Vec<_>>()
+                .join("+");
+            keys.entry(name).or_default().push(label);
         }
     }
     for (key, bindings) in keys {

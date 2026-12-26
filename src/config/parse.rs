@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 
 use crate::core::{GestureDirection, SliderAxis, Zone};
+use crate::media_keys::MediaKey;
 
 use super::validation::{
     validate_double_tap_max_distance, validate_double_tap_timeout_ms, validate_edge_width,
@@ -19,7 +20,7 @@ use super::{
 mod schema;
 use schema::{
     RawCommandOrKey, RawEdgepadConfig, RawGestureActionConfig, RawGestureBindingConfig,
-    RawSliderBindingConfig,
+    RawKeyAction, RawSliderBindingConfig,
 };
 
 impl EdgepadConfig {
@@ -200,14 +201,34 @@ impl ActionConfig {
             RawGestureActionConfig::Command(argv) => {
                 Self::command(argv).map_err(|err| format!("{}.action: {err}", gesture_label(index)))
             }
-            RawGestureActionConfig::Key(raw) => {
-                let key = crate::media_keys::MediaKey::parse(&raw.key)
-                    .map_err(|err| format!("{}.action: {err}", gesture_label(index)))?;
-                Ok(Self::Key { key })
-            }
+            RawGestureActionConfig::Key(raw) => raw
+                .parse()
+                .map_err(|err| format!("{}.action: {err}", gesture_label(index))),
             RawGestureActionConfig::Log(raw) if raw.log => Ok(Self::Log),
             RawGestureActionConfig::Log(_) => {
                 Err(format!("{}.action.log must be true", gesture_label(index)))
+            }
+        }
+    }
+}
+
+impl RawKeyAction {
+    fn parse(self) -> Result<ActionConfig, String> {
+        match self {
+            Self::Single { key } => MediaKey::parse(&key).map(|key| ActionConfig::Key { key }),
+            Self::Chord { keys } => {
+                if keys.len() < 2 {
+                    return Err("keys requires at least two keys; use key for a single key".into());
+                }
+                let mut chord = Vec::new();
+                for name in keys {
+                    let key = MediaKey::parse(&name)?;
+                    if chord.contains(&key) {
+                        return Err(format!("duplicate key {name} in shortcut"));
+                    }
+                    chord.push(key);
+                }
+                Ok(ActionConfig::Chord { keys: chord.into() })
             }
         }
     }
@@ -274,9 +295,7 @@ fn parse_required_slider_action(
 fn parse_command_or_key(raw: RawCommandOrKey, label: &str) -> Result<ActionConfig, String> {
     match raw {
         RawCommandOrKey::Command(argv) => ActionConfig::command(argv),
-        RawCommandOrKey::Key(raw) => {
-            crate::media_keys::MediaKey::parse(&raw.key).map(|key| ActionConfig::Key { key })
-        }
+        RawCommandOrKey::Key(raw) => raw.parse(),
     }
     .map_err(|err| format!("{label}: {err}"))
 }

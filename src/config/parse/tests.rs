@@ -462,10 +462,41 @@ down = { key = "KEY_VOLUMEDOWN" }
 }
 
 #[test]
+fn invalid_shortcuts_report_the_binding() {
+    for (keys, reason) in [
+        ("[]", "at least two"),
+        (r#"["KEY_A"]"#, "at least two"),
+        (
+            r#"["KEY_LEFTCTRL", "KEY_A", "KEY_LEFTCTRL"]"#,
+            "duplicate key",
+        ),
+        (r#"["KEY_LEFTCTRL", "BTN_LEFT"]"#, "unsupported media key"),
+        (r#"["KEY_LEFTCTRL", "KEY_TYPO"]"#, "unsupported media key"),
+    ] {
+        let err = EdgepadConfig::parse(&format!(
+            r#"[[sliders]]
+zone = "bottom"
+left = ["previous"]
+right = ["next"]
+on_release = {{ keys = {keys} }}
+"#
+        ))
+        .unwrap_err();
+        assert!(
+            err.contains("sliders[0].on_release") && err.contains(reason),
+            "{err}"
+        );
+    }
+}
+
+#[test]
 fn ambiguous_native_action_tables_are_rejected() {
     for action in [
         r#"{ key = "KEY_MUTE", log = true }"#,
         r#"{ key = "KEY_MUTE", typo = true }"#,
+        r#"{ key = "KEY_MUTE", keys = ["KEY_LEFTCTRL", "KEY_TAB"] }"#,
+        r#"{ keys = ["KEY_LEFTCTRL", "KEY_TAB"], log = true }"#,
+        r#"{ keys = "KEY_TAB" }"#,
     ] {
         let input = format!("[[gestures]]\nzone = \"top\"\ndirection = \"tap\"\naction = {action}");
         assert!(EdgepadConfig::parse(&input).is_err());

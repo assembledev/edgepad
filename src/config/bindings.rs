@@ -1,6 +1,8 @@
 //! Typed bindings describe actions; the actions module owns execution.
 //! Slider directions map onto negative/positive actions along the zone's axis.
 
+use std::sync::Arc;
+
 use crate::core::{Gesture, GestureDirection, SliderAxis, SliderDirection, Zone};
 use crate::media_keys::MediaKey;
 
@@ -28,6 +30,7 @@ pub enum ActionConfig {
     Log,
     Command { argv: Vec<String> },
     Key { key: MediaKey },
+    Chord { keys: Arc<[MediaKey]> },
 }
 
 /// Compatibility names for the original public binding types.
@@ -56,6 +59,14 @@ impl ActionConfig {
             _ => None,
         }
     }
+
+    pub fn native_keys(&self) -> Option<&[MediaKey]> {
+        match self {
+            Self::Key { key } => Some(std::slice::from_ref(key)),
+            Self::Chord { keys } => Some(keys),
+            _ => None,
+        }
+    }
 }
 
 pub(crate) fn validate_slider_actions(sliders: &[SliderBindingConfig]) -> Result<(), String> {
@@ -77,12 +88,12 @@ pub(crate) fn media_key_count(
 ) -> usize {
     gestures
         .iter()
-        .filter(|binding| binding.action.media_key().is_some())
+        .filter(|binding| binding.action.native_keys().is_some())
         .count()
         + sliders
             .iter()
             .flat_map(SliderBindingConfig::actions)
-            .filter(|action| action.media_key().is_some())
+            .filter(|action| action.native_keys().is_some())
             .count()
 }
 

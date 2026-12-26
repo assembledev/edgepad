@@ -83,11 +83,10 @@ running command and allows up to one further second for cleanup. Command
 failure, an unresponsive command, or forcible process termination can prevent
 external cleanup. Hook commands should finish promptly.
 
-## Native media keys
+## Native keys and shortcuts
 
-Use `{ key = "KEY_..." }` instead of launching external helpers. Edgepad emits
-real keyboard key events via a separate virtual keyboard through `uinput`,
-allowing the desktop to handle changes and display its native OSD.
+Use `key` for one key or `keys` for a keyboard shortcut. Edgepad sends key
+events through a virtual keyboard without launching an external command.
 
 ```toml
 [[sliders]]
@@ -106,6 +105,20 @@ direction = "tap"
 action = { key = "KEY_PLAYPAUSE" }
 ```
 
+To switch tabs in a browser, slide left for Ctrl+Shift+Tab or right for Ctrl+Tab:
+
+```toml
+[[sliders]]
+zone = "bottom"
+step = 0.10
+left = { keys = ["KEY_LEFTCTRL", "KEY_LEFTSHIFT", "KEY_TAB"] }
+right = { keys = ["KEY_LEFTCTRL", "KEY_TAB"] }
+```
+
+List at least two distinct keys, modifiers first. Edgepad presses the keys in
+order and releases them in reverse order. Each slider step sends the entire
+shortcut. Gestures and slider hooks accept the same syntax.
+
 Any named `KEY_*` keyboard code recognized by the bundled `evdev` version
 is supported, except `KEY_RESERVED` and `KEY_UNKNOWN`. Examples include
 `KEY_MUTE`, `KEY_MICMUTE`, `KEY_NEXTSONG`, `KEY_KBDILLUMUP`, `KEY_F24`,
@@ -114,14 +127,10 @@ and `KEY_ENTER`. Use the exact, case-sensitive names from the
 `BTN_*` codes (mouse, joystick, and other buttons) are not supported.
 The virtual keyboard advertises all supported keyboard codes, so adding a
 key binding during reload does not require recreating the device.
-Each action emits a single key press and release; chords and text input are
-not implemented. The desktop or application determines the effect of each
-key, including potentially disruptive system keys such as `KEY_POWER`.
-Commands in the original array format continue to work. Native key actions require access to `/dev/uinput`,
-already used by the virtual touchpad. They require no `ydotoold`
-or additional helper utilities. Invalid key names fail configuration parsing.
+The desktop or focused application determines what the shortcut does.
+Invalid key names fail configuration parsing. Native keys use `/dev/uinput`,
+just like the virtual touchpad.
 
-Native keys also work in slider `on_release` and `on_cancel` hooks.
 The keyboard is prepared during daemon startup only when native actions are
 configured. Reloads can add or remove native actions; old queued actions and
 slider hooks keep their original binding and device until finished. If a new
