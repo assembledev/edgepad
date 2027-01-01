@@ -8,20 +8,19 @@ use super::{CheckStatus, DoctorCheck, DoctorSection};
 mod observe;
 
 pub(super) fn check(devices: &DeviceAccess) -> Vec<DoctorCheck> {
-    vec![
-        check_tags(devices),
-        check_acl(devices),
-        seat_check(
-            devices.both_devices_open,
-            command_output("loginctl", &["session-status", "--no-pager"]),
-        ),
-    ]
+    let mut checks = Vec::new();
+    if let Some(path) = devices.touchpad_path.as_deref() {
+        checks.push(check_tags(path, devices));
+        checks.push(check_acl(path, devices));
+    }
+    checks.push(seat_check(
+        devices.both_devices_open,
+        command_output("loginctl", &["session-status", "--no-pager"]),
+    ));
+    checks
 }
 
-fn check_tags(devices: &DeviceAccess) -> DoctorCheck {
-    let Some(touchpad_path) = devices.touchpad_path.as_deref() else {
-        return no_touchpad_check("udev tags");
-    };
+fn check_tags(touchpad_path: &Path, devices: &DeviceAccess) -> DoctorCheck {
     let touchpad = observe::udevadm_current_tags(touchpad_path);
     let uinput = observe::udevadm_current_tags(&devices.uinput_path);
     tags_check(
@@ -50,7 +49,7 @@ fn tags_check(
             (
                 CheckStatus::Ok,
                 format!(
-                    "{} and {} have current udev tags seat,uaccess",
+                    "Device rules for the active user apply to {} and {}",
                     touchpad_path.display(),
                     uinput_path.display()
                 ),
@@ -59,25 +58,29 @@ fn tags_check(
         (Ok(touchpad_tags), Ok(uinput_tags)) => (
             access_model_gap_status(device_access_ok),
             format!(
-                "missing seat/uaccess current tags; touchpad={touchpad_tags:?} uinput={uinput_tags:?}{}",
+                "Device rules may not grant access at login.{}\nExpected udev tags: seat, uaccess\n{}: {}\n{}: {}",
                 access_model_gap_note(device_access_ok),
+                touchpad_path.display(),
+                touchpad_tags.join(", "),
+                uinput_path.display(),
+                uinput_tags.join(", ")
             ),
         ),
-        (Err(err), _) | (_, Err(err)) => (CheckStatus::Fail, err),
+        (Err(err), _) | (_, Err(err)) => (
+            CheckStatus::Fail,
+            format!("Could not check device rules.\n{err}"),
+        ),
     };
-    DoctorCheck::new(status, DoctorSection::Access, "udev tags", detail)
+    DoctorCheck::new(status, DoctorSection::Access, "rules", detail)
 }
 
-fn check_acl(devices: &DeviceAccess) -> DoctorCheck {
-    let Some(touchpad_path) = devices.touchpad_path.as_deref() else {
-        return no_touchpad_check("acl");
-    };
+fn check_acl(touchpad_path: &Path, devices: &DeviceAccess) -> DoctorCheck {
     let Some(username) = observe::current_username() else {
         return DoctorCheck::new(
             CheckStatus::Warn,
             DoctorSection::Access,
-            "acl",
-            "could not determine current username for ACL inspection",
+            "user",
+            "Could not identify your account to check device permissions.",
         );
     };
     let touchpad_acl = observe::getfacl_grants_user(touchpad_path, &username);
@@ -104,30 +107,33 @@ fn acl_check(
         (Ok(true), Ok(true)) => (
             CheckStatus::Ok,
             format!(
-                "user {username} has rw ACL on {} and {}",
+                "{username} has read and write access to {} and {}",
                 touchpad_path.display(),
                 uinput_path.display()
             ),
         ),
-        (Ok(touchpad_ok), Ok(uinput_ok)) => (
-            access_model_gap_status(device_access_ok),
-            format!(
-                "missing rw ACL for user {username}; touchpad_acl={touchpad_ok} uinput_acl={uinput_ok}{}",
-                access_model_gap_note(device_access_ok),
-            ),
+        (Ok(touchpad_ok), Ok(uinput_ok)) => {
+            let missing = if touchpad_ok {
+                uinput_path.display().to_string()
+            } else if uinput_ok {
+                touchpad_path.display().to_string()
+            } else {
+                "both devices".to_string()
+            };
+            (
+                access_model_gap_status(device_access_ok),
+                format!(
+                    "No direct read/write permission for {username} on {missing}.{}",
+                    access_model_gap_note(device_access_ok)
+                ),
+            )
+        }
+        (Err(err), _) | (_, Err(err)) => (
+            CheckStatus::Warn,
+            format!("Could not check your device permissions.\n{err}"),
         ),
-        (Err(err), _) | (_, Err(err)) => (CheckStatus::Warn, err),
     };
-    DoctorCheck::new(status, DoctorSection::Access, "acl", detail)
-}
-
-fn no_touchpad_check(label: &'static str) -> DoctorCheck {
-    DoctorCheck::new(
-        CheckStatus::Fail,
-        DoctorSection::Access,
-        label,
-        "skipped because no touchpad event node is selected",
-    )
+    DoctorCheck::new(status, DoctorSection::Access, "user", detail)
 }
 
 fn seat_check(device_access_ok: bool, observation: Result<CommandOutput, String>) -> DoctorCheck {
@@ -137,32 +143,32 @@ fn seat_check(device_access_ok: bool, observation: Result<CommandOutput, String>
                 && output.stdout.contains("State: active")
                 && output.stdout.contains("Seat: seat") =>
         {
-            (
-                CheckStatus::Ok,
-                "current session is active on a local seat".to_string(),
-            )
+            (CheckStatus::Ok, "Your local session is active".to_string())
         }
         Ok(output) if output.status_success => (
             access_model_gap_status(device_access_ok),
             format!(
-                "current loginctl session is not active on a local seat{}",
+                "No active local login detected.{}",
                 access_model_gap_note(device_access_ok)
             ),
         ),
         Ok(output) => (
             access_model_gap_status(device_access_ok),
             format!(
-                "loginctl session-status failed: {}{}",
-                output.stderr_or_stdout(),
-                access_model_gap_note(device_access_ok)
+                "Could not check your login session.{}\nloginctl: {}",
+                access_model_gap_note(device_access_ok),
+                output.stderr_or_stdout()
             ),
         ),
         Err(err) => (
             access_model_gap_status(device_access_ok),
-            format!("{err}{}", access_model_gap_note(device_access_ok)),
+            format!(
+                "Could not check your login session.{}\n{err}",
+                access_model_gap_note(device_access_ok)
+            ),
         ),
     };
-    DoctorCheck::new(status, DoctorSection::Session, "seat", detail)
+    DoctorCheck::new(status, DoctorSection::Session, "login", detail)
 }
 
 fn has_tag(tags: &[String], wanted: &str) -> bool {
@@ -180,7 +186,7 @@ fn access_model_gap_status(device_access_ok: bool) -> CheckStatus {
 
 fn access_model_gap_note(device_access_ok: bool) -> &'static str {
     if device_access_ok {
-        "; device access is currently functional through another access model"
+        " Edgepad can still open both devices."
     } else {
         ""
     }

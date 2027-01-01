@@ -8,7 +8,7 @@ fn access_model_gap_status_warns_when_device_access_is_functional() {
 
 #[test]
 fn access_model_gap_note_explains_functional_non_uaccess_access() {
-    assert!(access_model_gap_note(true).contains("another access model"));
+    assert!(access_model_gap_note(true).contains("can still open both devices"));
     assert_eq!(access_model_gap_note(false), "");
 }
 
@@ -43,7 +43,10 @@ fn missing_uaccess_metadata_is_a_warning_only_when_both_devices_opened() {
         ];
         for check in checks {
             assert_eq!(check.status, expected, "{}", check.detail);
-            assert_eq!(check.detail.contains("another access model"), devices_open);
+            assert_eq!(
+                check.detail.contains("can still open both devices"),
+                devices_open
+            );
         }
     }
 }
@@ -88,7 +91,7 @@ fn command_failures_keep_their_details_and_each_checks_severity() {
             Ok(vec![]),
         );
         assert_eq!(tags.status, CheckStatus::Fail);
-        assert_eq!(tags.detail, "udev failed");
+        assert!(tags.detail.ends_with("udev failed"));
         let acl = acl_check(
             Path::new("/input/event0"),
             Path::new("/uinput"),
@@ -98,7 +101,7 @@ fn command_failures_keep_their_details_and_each_checks_severity() {
             Err("getfacl failed".to_string()),
         );
         assert_eq!(acl.status, CheckStatus::Warn);
-        assert_eq!(acl.detail, "getfacl failed");
+        assert!(acl.detail.ends_with("getfacl failed"));
         for observation in [
             output(false, "fallback", "seat unavailable"),
             output(false, "seat unavailable", ""),

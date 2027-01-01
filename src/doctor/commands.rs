@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use crate::config::{ActionConfig, EdgepadConfig};
 use crate::core::{GestureDirection, SliderAxis, SliderDirection, Zone};
 
-use super::labels::{direction_name, slider_direction_name, zone_name};
+use super::labels::{gesture_name, slider_direction_name, zone_name};
 use super::{CheckStatus, DoctorCheck, DoctorSection};
 
 pub(super) fn check(config: &EdgepadConfig) -> Vec<DoctorCheck> {
@@ -28,14 +28,6 @@ fn check_with_path(config: &EdgepadConfig, search_path: Option<&OsStr>) -> Vec<D
         .into_iter()
         .map(|(_, program, bindings)| command_check(&program, &bindings, search_path))
         .collect();
-    if checks.is_empty() {
-        checks.push(DoctorCheck::new(
-            CheckStatus::Ok,
-            DoctorSection::Actions,
-            "command",
-            "no command actions configured",
-        ));
-    }
     let mut keys = BTreeMap::<String, Vec<String>>::new();
     for (label, action) in binding_actions(config) {
         if let Some(chord) = action.native_keys() {
@@ -51,36 +43,28 @@ fn check_with_path(config: &EdgepadConfig, search_path: Option<&OsStr>) -> Vec<D
         checks.push(DoctorCheck::new(
             CheckStatus::Ok,
             DoctorSection::Actions,
-            "native key",
-            format!(
-                "{key}: {}; requires /dev/uinput (no external command)",
-                format_binding_usage(&bindings)
-            ),
+            "key",
+            format!("{} -> {key}", bindings.join(", ")),
         ));
     }
     checks
 }
 
 fn command_check(program: &str, bindings: &[String], search_path: Option<&OsStr>) -> DoctorCheck {
-    let usage = format_binding_usage(bindings);
     let (status, detail) = match action_executable_status(program, search_path) {
-        ActionExecutableStatus::Found(path) => (
-            CheckStatus::Ok,
-            action_ok_detail(program, &usage, &path),
-        ),
+        ActionExecutableStatus::Found(path) => (CheckStatus::Ok, path.display().to_string()),
         ActionExecutableStatus::RelativePathExecutable => (
             CheckStatus::Warn,
-            format!(
-                "{}: {usage}\npath: {program}\nwarning: relative executable paths may not work from a user service",
-                action_program_name(program)
-            ),
+            format!("Use the full path to {program} so the Edgepad service can find it."),
         ),
-        ActionExecutableStatus::Missing(message) => (
-            CheckStatus::Fail,
-            format!("{}: {usage}\nproblem: {message}", action_program_name(program)),
-        ),
+        ActionExecutableStatus::Missing(message) => (CheckStatus::Fail, message),
     };
-    DoctorCheck::new(status, DoctorSection::Actions, "command", detail)
+    DoctorCheck::new(
+        status,
+        DoctorSection::Actions,
+        "command",
+        format!("{detail}\nUsed by: {}", bindings.join("\n         ")),
+    )
 }
 
 fn binding_actions(config: &EdgepadConfig) -> Vec<(String, &ActionConfig)> {
@@ -97,7 +81,10 @@ fn binding_actions(config: &EdgepadConfig) -> Vec<(String, &ActionConfig)> {
             ("on_cancel", &slider.on_cancel),
         ] {
             if let Some(action) = action {
-                actions.push((format!("{}.{name}", zone_name(slider.zone)), action));
+                actions.push((
+                    format!("{} slider ({name})", zone_name(slider.zone)),
+                    action,
+                ));
             }
         }
         let directions = match slider.axis {
@@ -138,7 +125,9 @@ fn action_executable_status(program: &str, search_path: Option<&OsStr>) -> Actio
 
     match find_executable_in_path(program, search_path) {
         Some(path) => ActionExecutableStatus::Found(path),
-        None => ActionExecutableStatus::Missing(format!("{program} not found in PATH")),
+        None => ActionExecutableStatus::Missing(format!(
+            "{program} not found in PATH.\nInstall it or use its full path in the config."
+        )),
     }
 }
 
@@ -176,14 +165,6 @@ fn find_executable_in_path(program: &str, path_env: Option<&OsStr>) -> Option<Pa
         })
 }
 
-fn action_ok_detail(program: &str, usage: &str, path: &Path) -> String {
-    format!(
-        "{}: {usage}\npath: {}",
-        action_program_name(program),
-        path.display()
-    )
-}
-
 fn action_program_name(program: &str) -> String {
     Path::new(program)
         .file_name()
@@ -192,20 +173,20 @@ fn action_program_name(program: &str) -> String {
         .to_string()
 }
 
-fn format_binding_usage(bindings: &[String]) -> String {
-    match bindings {
-        [] => "0 bindings".to_string(),
-        [binding] => format!("1 binding ({binding})"),
-        _ => format!("{} bindings ({})", bindings.len(), bindings.join(", ")),
-    }
-}
-
 fn gesture_binding_label(zone: Zone, direction: GestureDirection) -> String {
-    format!("{}.{}", zone_name(zone), direction_name(direction))
+    format!(
+        "{} on the {} edge",
+        gesture_name(direction),
+        zone_name(zone)
+    )
 }
 
 fn slider_binding_label(zone: Zone, direction: SliderDirection) -> String {
-    format!("{}.{}", zone_name(zone), slider_direction_name(direction))
+    format!(
+        "Slide {} on the {} edge",
+        slider_direction_name(direction),
+        zone_name(zone)
+    )
 }
 
 #[cfg(test)]

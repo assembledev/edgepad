@@ -50,8 +50,8 @@ fn config_only_checks_all_action_kinds_without_devices_or_running_commands() {
     let missing = run();
     assert_eq!(missing.status.code(), Some(1));
     let output = String::from_utf8_lossy(&missing.stdout);
-    assert!(output.contains("left.on_release"));
-    assert!(output.contains("left.on_cancel"));
+    assert!(output.contains("left slider (on_release)"));
+    assert!(output.contains("left slider (on_cancel)"));
     assert!(!output.contains("\nDevice\n"));
     assert!(!output.contains("\nService\n"));
     assert!(!marker.exists());
@@ -98,20 +98,19 @@ fn doctor_cli_checks_config_and_action_executables() {
         stdout.contains(&config_path.display().to_string()),
         "stdout was: {stdout}"
     );
-    assert!(stdout.contains("file"), "stdout was: {stdout}");
     assert!(
-        stdout.contains(
-            "device auto, default edge width 10.0%, tap min 40ms, swipe min 2.0%, 1 gesture binding, 0 sliders"
-        ),
+        stdout.contains("Default edge width: 10.0%. Minimum tap: 40 ms. Minimum swipe: 2.0%."),
         "stdout was: {stdout}"
     );
-    assert!(stdout.contains("zones"), "stdout was: {stdout}");
+    assert!(stdout.contains("Automatic touchpad selection"));
+    assert!(stdout.contains("1 gesture binding, 0 sliders configured"));
+    assert!(stdout.contains("Gestures: right 10.0%"));
+    assert!(stdout.contains("Normal touchpad use: left, top, bottom"));
+    assert!(stdout.contains("No input devices found"));
+    assert!(!stdout.contains("\nAccess\n"));
+    assert!(!stdout.contains("skipped"));
     assert!(
-        stdout.contains("claiming right; passthrough left, top, bottom"),
-        "stdout was: {stdout}"
-    );
-    assert!(
-        stdout.contains("widths: left off, right 10.0%, top off, bottom off"),
+        stdout.contains(&missing_uinput.display().to_string()),
         "stdout was: {stdout}"
     );
     assert!(stdout.contains("Actions"), "stdout was: {stdout}");
@@ -120,11 +119,14 @@ fn doctor_cli_checks_config_and_action_executables() {
         stdout.contains(&missing_action.display().to_string()),
         "stdout was: {stdout}"
     );
-    assert!(stdout.contains("problem:"), "stdout was: {stdout}");
-    assert!(stdout.contains("right.up"), "stdout was: {stdout}");
+    assert!(stdout.contains("not found"), "stdout was: {stdout}");
+    assert!(
+        stdout.contains("Swipe up on the right edge"),
+        "stdout was: {stdout}"
+    );
     assert!(stdout.contains("Summary"), "stdout was: {stdout}");
     assert!(
-        stdout.contains("result: problems found"),
+        stdout.contains("See the failed checks above."),
         "stdout was: {stdout}"
     );
 
@@ -166,7 +168,7 @@ fn doctor_cli_uses_config_device_without_cli_override() {
         "stdout was: {stdout}"
     );
     assert!(
-        stdout.contains("skipped because explicit device was provided"),
+        stdout.contains("Run edgepad devices to find your touchpad."),
         "stdout was: {stdout}"
     );
 
@@ -210,10 +212,7 @@ fn doctor_cli_device_override_wins_over_config_device() {
 
     assert!(!output.status.success(), "doctor should report failures");
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        stdout.contains("overridden by --device"),
-        "stdout was: {stdout}"
-    );
+    assert!(stdout.contains("Using --device"), "stdout was: {stdout}");
     assert!(
         stdout.contains(&configured_device.display().to_string()),
         "stdout was: {stdout}"

@@ -3,12 +3,12 @@ use crate::config::{
     EdgeWidthOverrides, GestureActionConfig, GestureBindingConfig, DEFAULT_SWIPE_MIN_DISTANCE,
     DEFAULT_TAP_MIN_DURATION_MS,
 };
-use crate::core::GestureDirection;
+use crate::core::{GestureDirection, Zone};
 use std::fs;
 use std::path::PathBuf;
 
 #[test]
-fn active_zones_detail_reports_daemon_claim_widths() {
+fn edges_distinguish_gesture_widths_from_normal_touchpad_use() {
     let config = EdgepadConfig {
         device: DeviceConfig::Auto,
         edge_width: 0.20,
@@ -36,7 +36,7 @@ fn active_zones_detail_reports_daemon_claim_widths() {
 
     assert_eq!(
         active_zones_detail(&config),
-        "claiming right, top; passthrough left, bottom; widths: left off, right 14.0%, top 20.0%, bottom off"
+        "Gestures: right 14.0%, top 20.0%\nNormal touchpad use: left, bottom"
     );
 }
 
@@ -86,7 +86,9 @@ fn config_device_uses_cli_override_when_present() {
         DeviceConfig::Path(PathBuf::from("/dev/input/event9"))
     );
     assert_eq!(check.status, CheckStatus::Warn);
-    assert!(check.detail.contains("overridden by --device"));
+    assert!(check
+        .detail
+        .contains("Using --device /dev/input/event9 instead of auto"));
 }
 
 #[test]
@@ -112,7 +114,7 @@ fn config_failures_keep_the_device_override_available_for_diagnostics() {
         let device_check = result.checks.last().unwrap();
         assert_eq!(device_check.label, "device");
         assert_eq!(device_check.status, CheckStatus::Warn);
-        assert!(device_check.detail.contains("using --device"));
+        assert!(device_check.detail.contains("Using --device"));
     }
 
     let fallback = check(Some(&missing), None);
@@ -120,7 +122,7 @@ fn config_failures_keep_the_device_override_available_for_diagnostics() {
     assert!(fallback.loaded.is_none());
     assert_eq!(
         fallback.checks.last().unwrap().detail,
-        "using auto because config was not loaded"
+        "No config loaded. Default: automatic touchpad selection."
     );
 }
 

@@ -182,6 +182,10 @@ Only edges with bindings reserve space for gestures.
 
 ## Palm rejection
 
+Edgepad can ignore accidental touches when your touchpad tells it which
+touches come from your palm. Run `edgepad doctor` to check whether your
+touchpad supports this. The check doesn't measure how reliably it detects palms.
+
 `palm_rejection` defaults to `true`. It is a top-level setting, placed above
 the first `[[gestures]]` or `[[sliders]]` header. In TOML, keys after a header
 belong to that section.

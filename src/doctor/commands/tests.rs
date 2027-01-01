@@ -30,7 +30,7 @@ fn action_executable_check_reports_missing_path_command() {
     assert_eq!(checks.len(), 1);
     assert_eq!(checks[0].status, CheckStatus::Fail);
     assert!(checks[0].detail.contains("not found"));
-    assert!(checks[0].detail.contains("right.up"));
+    assert!(checks[0].detail.contains("Swipe up on the right edge"));
 }
 
 #[test]
@@ -82,14 +82,14 @@ fn command_checks_group_gestures_and_both_slider_axes_by_executable() {
     assert_eq!(
         checks[0].detail,
         format!(
-            "alpha: 2 bindings (left.up, bottom.right)\npath: {}",
+            "{}\nUsed by: Slide up on the left edge\n         Slide right on the bottom edge",
             alpha.display()
         ),
     );
     assert_eq!(
         checks[1].detail,
         format!(
-            "beta: 3 bindings (right.tap, left.down, bottom.left)\npath: {}",
+            "{}\nUsed by: Tap on the right edge\n         Slide down on the left edge\n         Slide left on the bottom edge",
             beta.display()
         ),
     );
@@ -115,9 +115,7 @@ fn explicit_executables_work_without_path_and_path_search_skips_nonexecutables()
     ] {
         let check = command_check(program, &["left.tap".to_string()], search_path);
         assert_eq!(check.status, CheckStatus::Ok);
-        assert!(check
-            .detail
-            .ends_with(&format!("path: {}", executable.display())));
+        assert!(check.detail.starts_with(&executable.display().to_string()));
     }
     let missing = command_check("tool", &[], None);
     assert_eq!(missing.status, CheckStatus::Fail);
@@ -138,9 +136,15 @@ on_cancel = ["abort"]
     )
     .unwrap();
     let usages = command_usages(&config);
-    assert_eq!(usages["finish"], ["bottom.on_release"]);
-    assert_eq!(usages["abort"], ["bottom.on_cancel"]);
-    assert_eq!(usages["step"], ["bottom.left", "bottom.right"]);
+    assert_eq!(usages["finish"], ["bottom slider (on_release)"]);
+    assert_eq!(usages["abort"], ["bottom slider (on_cancel)"]);
+    assert_eq!(
+        usages["step"],
+        [
+            "Slide left on the bottom edge",
+            "Slide right on the bottom edge"
+        ]
+    );
 }
 
 #[test]
@@ -158,15 +162,11 @@ on_cancel = { keys = ["KEY_LEFTCTRL", "KEY_Z"] }
     .unwrap();
     let checks = check_with_path(&config, None);
     assert!(checks.iter().all(|check| check.status == CheckStatus::Ok));
-    assert!(
-        checks
-            .iter()
-            .any(|check| check.detail.contains("KEY_MUTE")
-                && check.detail.contains("left.on_release"))
-    );
+    assert!(checks.iter().any(|check| check.detail.contains("KEY_MUTE")
+        && check.detail.contains("left slider (on_release)")));
     assert!(command_usages(&config).is_empty());
     assert!(checks
         .iter()
         .any(|check| check.detail.contains("KEY_LEFTCTRL+KEY_Z")
-            && check.detail.contains("left.on_cancel")));
+            && check.detail.contains("left slider (on_cancel)")));
 }

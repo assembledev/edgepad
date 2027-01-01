@@ -149,15 +149,19 @@ fn print_doctor_report(report: &DoctorReport, config_only: bool) {
     println!();
     println!("Summary");
     println!(
-        "  ok={} warn={} fail={}",
+        "  Passed: {}   Warnings: {}   Failed: {}",
         counts.ok, counts.warn, counts.fail
     );
-    let result = if config_only && counts.fail == 0 && counts.warn == 0 {
-        "configuration checks passed"
+    let result = if counts.fail > 0 {
+        "See the failed checks above."
+    } else if counts.warn > 0 {
+        "Checks passed with warnings."
+    } else if config_only {
+        "All configuration checks passed."
     } else {
-        doctor_result_label(report)
+        "Edgepad is ready."
     };
-    println!("  result: {result}");
+    println!("  {result}");
 }
 
 fn print_doctor_check(check: &DoctorCheck) {
@@ -171,17 +175,6 @@ fn print_doctor_check(check: &DoctorCheck) {
     );
     for line in detail_lines {
         println!("  {:<5} {:<10} {}", "", "", line);
-    }
-}
-
-fn doctor_result_label(report: &DoctorReport) -> &'static str {
-    let counts = report.counts();
-    if counts.fail > 0 {
-        "problems found"
-    } else if counts.warn > 0 {
-        "usable with warnings"
-    } else {
-        "ready"
     }
 }
 

@@ -40,21 +40,21 @@ fn discovery_failures_distinguish_empty_unreadable_and_unsuitable_devices() {
             DeviceResolveError::NoEventDevices {
                 input_root: "/input".into(),
             },
-            "no event devices found",
+            "No input devices found",
         ),
         (
             DeviceResolveError::NoReadableEventDevices {
                 input_root: "/input".into(),
                 event_node_count: 2,
             },
-            "2 event node(s) found under /input, but none were readable",
+            "couldn't read any input devices in /input (2 found)",
         ),
         (
             DeviceResolveError::NoTouchpadCandidates {
                 input_root: "/input".into(),
                 readable_count: 1,
             },
-            "no touchpad candidates among 1 readable",
+            "No touchpad found. Input devices Edgepad could read: 1",
         ),
         (
             DeviceResolveError::Discovery {
@@ -69,6 +69,21 @@ fn discovery_failures_distinguish_empty_unreadable_and_unsuitable_devices() {
         assert_eq!(check.status, CheckStatus::Fail);
         assert!(check.detail.contains(detail), "{}", check.detail);
     }
+}
+
+#[test]
+fn palm_rejection_requires_a_tool_axis_that_includes_palm() {
+    let tool = AbsoluteAxisCode::ABS_MT_TOOL_TYPE;
+    let x = AbsoluteAxisCode::ABS_MT_POSITION_X;
+    let support = |axis, max| {
+        palm_rejection_support(Ok([(axis, AbsInfo::new(0, 0, max, 0, 0, 0))].into_iter()))
+    };
+    assert_eq!(support(tool, 2), "supported by this touchpad");
+    assert!(support(tool, 1).contains("can't tell palms from fingers"));
+    assert_eq!(support(x, 1000), support(tool, 1));
+
+    let unreadable: io::Result<std::iter::Empty<_>> = Err(io::ErrorKind::PermissionDenied.into());
+    assert!(palm_rejection_support(unreadable).contains("could not check"));
 }
 
 #[test]
@@ -91,10 +106,6 @@ fn failed_input_access_does_not_skip_the_uinput_probe() {
             .iter()
             .map(|check| (check.label, check.status))
             .collect::<Vec<_>>(),
-        [
-            ("touchpad", CheckStatus::Warn),
-            ("input", CheckStatus::Fail),
-            ("uinput", CheckStatus::Ok),
-        ],
+        [("input", CheckStatus::Fail), ("output", CheckStatus::Ok)],
     );
 }
