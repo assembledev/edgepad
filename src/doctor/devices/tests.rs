@@ -72,6 +72,21 @@ fn discovery_failures_distinguish_empty_unreadable_and_unsuitable_devices() {
 }
 
 #[test]
+fn palm_rejection_requires_a_tool_axis_that_includes_palm() {
+    let tool = AbsoluteAxisCode::ABS_MT_TOOL_TYPE;
+    let x = AbsoluteAxisCode::ABS_MT_POSITION_X;
+    let support = |axis, max| {
+        palm_rejection_support(Ok([(axis, AbsInfo::new(0, 0, max, 0, 0, 0))].into_iter()))
+    };
+    assert_eq!(support(tool, 2), "supported by this touchpad");
+    assert!(support(tool, 1).contains("can't tell palms from fingers"));
+    assert_eq!(support(x, 1000), support(tool, 1));
+
+    let unreadable: io::Result<std::iter::Empty<_>> = Err(io::ErrorKind::PermissionDenied.into());
+    assert!(palm_rejection_support(unreadable).contains("could not check"));
+}
+
+#[test]
 fn failed_input_access_does_not_skip_the_uinput_probe() {
     let dir = crate::doctor::test_support::TestDir::new();
     let event = dir.path().join("event0");

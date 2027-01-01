@@ -2,9 +2,10 @@ use std::fs::OpenOptions;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use evdev::Device;
+use evdev::{AbsInfo, AbsoluteAxisCode, Device};
 
 use crate::config::{resolve_auto_touchpad, DeviceConfig, DeviceResolveError};
+use crate::core::MT_TOOL_PALM;
 use crate::device::DeviceSummary;
 
 use super::{CheckStatus, DoctorCheck, DoctorSection};
@@ -90,7 +91,14 @@ fn selection_error(err: DeviceResolveError) -> String {
 
 fn check_input(path: &Path) -> (bool, DoctorCheck) {
     let (opened, detail) = match Device::open(path) {
-        Ok(_) => (true, format!("Edgepad can read {}", path.display())),
+        Ok(device) => (
+            true,
+            format!(
+                "Edgepad can read {}\nPalm rejection: {}",
+                path.display(),
+                palm_rejection_support(device.get_absinfo())
+            ),
+        ),
         Err(err) if err.kind() == io::ErrorKind::NotFound => (
             false,
             format!(
@@ -112,6 +120,22 @@ fn check_input(path: &Path) -> (bool, DoctorCheck) {
         opened,
         DoctorCheck::new(status, DoctorSection::Device, "input", detail),
     )
+}
+
+fn palm_rejection_support(
+    axes: io::Result<impl Iterator<Item = (AbsoluteAxisCode, AbsInfo)>>,
+) -> &'static str {
+    let Ok(mut axes) = axes else {
+        return "could not check whether this touchpad supports it";
+    };
+    if axes.any(|(axis, info)| {
+        axis == AbsoluteAxisCode::ABS_MT_TOOL_TYPE
+            && (info.minimum()..=info.maximum()).contains(&MT_TOOL_PALM)
+    }) {
+        "supported by this touchpad"
+    } else {
+        "Edgepad can't tell palms from fingers on this touchpad"
+    }
 }
 
 fn check_uinput(path: &Path) -> (bool, DoctorCheck) {
