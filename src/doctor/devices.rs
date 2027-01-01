@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use evdev::Device;
 
 use crate::config::{resolve_auto_touchpad, DeviceConfig, DeviceResolveError};
-use crate::device::{format_device_line, DeviceSummary};
+use crate::device::DeviceSummary;
 
 use super::{CheckStatus, DoctorCheck, DoctorSection};
 
@@ -21,25 +21,26 @@ pub(super) struct DeviceChecks {
 }
 
 pub(super) fn check(device: &DeviceConfig, input_root: &Path, uinput_path: &Path) -> DeviceChecks {
-    let (touchpad_path, selection) = match device {
-        DeviceConfig::Path(path) => (
-            Some(path.clone()),
-            DoctorCheck::new(
-                CheckStatus::Warn,
-                DoctorSection::Device,
-                "touchpad",
-                format!(
-                    "skipped because explicit device was provided: {}",
-                    path.display()
-                ),
-            ),
-        ),
-        DeviceConfig::Auto => auto_selection(resolve_auto_touchpad(input_root)),
+    let mut checks = Vec::new();
+    let touchpad_path = match device {
+        DeviceConfig::Path(path) => Some(path.clone()),
+        DeviceConfig::Auto => {
+            let (path, selection) = auto_selection(resolve_auto_touchpad(input_root));
+            checks.push(selection);
+            path
+        }
     };
-    let (input_open, input) = check_input(touchpad_path.as_deref());
+    let input_open = if let Some(path) = &touchpad_path {
+        let (opened, input) = check_input(path);
+        checks.push(input);
+        opened
+    } else {
+        false
+    };
     let (uinput_open, uinput) = check_uinput(uinput_path);
+    checks.push(uinput);
     DeviceChecks {
-        checks: vec![selection, input, uinput],
+        checks,
         access: DeviceAccess {
             touchpad_path,
             uinput_path: uinput_path.to_path_buf(),
@@ -53,7 +54,7 @@ fn auto_selection(
 ) -> (Option<PathBuf>, DoctorCheck) {
     let (path, status, detail) = match selection {
         Ok(device) => {
-            let detail = format_device_line(&device);
+            let detail = format!("{} ({})", device.name, device.path.display());
             (Some(device.path), CheckStatus::Ok, detail)
         }
         Err(err) => (None, CheckStatus::Fail, selection_error(err)),
@@ -68,43 +69,39 @@ fn selection_error(err: DeviceResolveError) -> String {
     match err {
         DeviceResolveError::Discovery { .. } => err.to_string(),
         DeviceResolveError::NoEventDevices { input_root } => {
-            format!("no event devices found under {}", input_root.display())
+            format!("No input devices found in {}", input_root.display())
         }
         DeviceResolveError::NoReadableEventDevices {
             input_root,
             event_node_count,
         } => format!(
-            "{event_node_count} event node(s) found under {}, but none were readable",
+            "Edgepad couldn't read any input devices in {} ({event_node_count} found).\nCheck your device permissions.",
             input_root.display()
         ),
         DeviceResolveError::NoTouchpadCandidates { readable_count, .. } => {
-            format!("no touchpad candidates among {readable_count} readable event device(s)")
+            format!("No touchpad found. Input devices Edgepad could read: {readable_count}.")
         }
         DeviceResolveError::AmbiguousTouchpads { candidates, .. } => format!(
-            "multiple touchpad candidates found; pass --device explicitly: {}",
+            "Multiple touchpads found: {}\nChoose one with --device or set device in your config.",
             crate::diagnostics::candidate_paths(&candidates)
         ),
     }
 }
 
-fn check_input(path: Option<&Path>) -> (bool, DoctorCheck) {
-    let Some(path) = path else {
-        return (
-            false,
-            DoctorCheck::new(
-                CheckStatus::Fail,
-                DoctorSection::Device,
-                "input",
-                "skipped because no touchpad event node is selected",
-            ),
-        );
-    };
+fn check_input(path: &Path) -> (bool, DoctorCheck) {
     let (opened, detail) = match Device::open(path) {
-        Ok(_) => (
-            true,
-            format!("{} can be opened by current user", path.display()),
+        Ok(_) => (true, format!("Edgepad can read {}", path.display())),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => (
+            false,
+            format!(
+                "{} not found. Run edgepad devices to find your touchpad.",
+                path.display()
+            ),
         ),
-        Err(err) => (false, format!("failed to open {}: {err}", path.display())),
+        Err(err) => (
+            false,
+            format!("Edgepad couldn't open {}: {err}", path.display()),
+        ),
     };
     let status = if opened {
         CheckStatus::Ok
@@ -119,17 +116,20 @@ fn check_input(path: Option<&Path>) -> (bool, DoctorCheck) {
 
 fn check_uinput(path: &Path) -> (bool, DoctorCheck) {
     let (opened, detail) = match OpenOptions::new().read(true).write(true).open(path) {
-        Ok(_) => (true, format!("{} is readable and writable", path.display())),
+        Ok(_) => (
+            true,
+            format!("Edgepad can open {} to send input to your desktop", path.display()),
+        ),
         Err(err) if err.kind() == io::ErrorKind::NotFound => (
             false,
             format!(
-                "{} is missing; load the uinput kernel module",
+                "{} is missing. Edgepad needs it to send input to your desktop.\nTry loading the driver with: sudo modprobe uinput",
                 path.display()
             ),
         ),
         Err(err) => (
             false,
-            format!("failed to open {} read/write: {err}", path.display()),
+            format!("Edgepad needs read and write access to {}: {err}", path.display()),
         ),
     };
     let status = if opened {
@@ -139,7 +139,7 @@ fn check_uinput(path: &Path) -> (bool, DoctorCheck) {
     };
     (
         opened,
-        DoctorCheck::new(status, DoctorSection::Device, "uinput", detail),
+        DoctorCheck::new(status, DoctorSection::Device, "output", detail),
     )
 }
 

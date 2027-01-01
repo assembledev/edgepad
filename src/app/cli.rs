@@ -27,7 +27,7 @@ pub(super) enum Command {
     Devices(DeviceArgs),
     /// Show a short daemon/config/device summary
     Status(DiagnosticArgs),
-    /// Check runtime prerequisites and service health
+    /// Check your configuration, touchpad access and Edgepad service
     Doctor(DoctorArgs),
     /// Run the live edge-gesture proxy
     #[command(after_help = "Signals:\n  SIGHUP  Reload config after active contacts lift")]
@@ -64,13 +64,13 @@ pub(super) struct DeviceArgs {
 pub(super) struct DiagnosticArgs {
     #[arg(long = "config", value_name = "FILE", help = CONFIG_PATH_HELP)]
     config_path: Option<PathBuf>,
-    /// Override touchpad device selection from config (auto or event node)
+    /// Choose a touchpad instead of using the config (auto or /dev/input/eventX)
     #[arg(long = "device", value_name = "DEVICE")]
     device_override: Option<DeviceConfig>,
     /// Input device directory for auto-detection
     #[arg(long, default_value = "/dev/input", value_name = "INPUT_ROOT")]
     input_root: PathBuf,
-    /// Systemd user unit to inspect
+    /// User service to check
     #[arg(
         long = "service",
         default_value = "edgepad.service",
@@ -92,12 +92,12 @@ impl From<DiagnosticArgs> for StatusConfig {
 
 #[derive(Debug, Args)]
 pub(super) struct DoctorArgs {
-    /// Check only configuration and action executables, without accessing devices or services
+    /// Check settings and commands without accessing devices or services
     #[arg(long)]
     config_only: bool,
     #[command(flatten)]
     common: DiagnosticArgs,
-    /// Uinput device path
+    /// Device Edgepad uses to send input to your desktop
     #[arg(long = "uinput", default_value = "/dev/uinput", value_name = "PATH")]
     uinput_path: PathBuf,
 }

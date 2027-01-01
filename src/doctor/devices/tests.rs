@@ -40,21 +40,21 @@ fn discovery_failures_distinguish_empty_unreadable_and_unsuitable_devices() {
             DeviceResolveError::NoEventDevices {
                 input_root: "/input".into(),
             },
-            "no event devices found",
+            "No input devices found",
         ),
         (
             DeviceResolveError::NoReadableEventDevices {
                 input_root: "/input".into(),
                 event_node_count: 2,
             },
-            "2 event node(s) found under /input, but none were readable",
+            "couldn't read any input devices in /input (2 found)",
         ),
         (
             DeviceResolveError::NoTouchpadCandidates {
                 input_root: "/input".into(),
                 readable_count: 1,
             },
-            "no touchpad candidates among 1 readable",
+            "No touchpad found. Input devices Edgepad could read: 1",
         ),
         (
             DeviceResolveError::Discovery {
@@ -91,10 +91,6 @@ fn failed_input_access_does_not_skip_the_uinput_probe() {
             .iter()
             .map(|check| (check.label, check.status))
             .collect::<Vec<_>>(),
-        [
-            ("touchpad", CheckStatus::Warn),
-            ("input", CheckStatus::Fail),
-            ("uinput", CheckStatus::Ok),
-        ],
+        [("input", CheckStatus::Fail), ("output", CheckStatus::Ok)],
     );
 }

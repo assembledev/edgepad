@@ -397,16 +397,13 @@ fn check_native_starter(path: &Path) {
     assert!(output.status.success(), "{report}");
     assert!(report.contains("1 gesture binding, 2 sliders configured"));
     for (key, binding) in [
-        ("KEY_VOLUMEUP", "left.up"),
-        ("KEY_VOLUMEDOWN", "left.down"),
-        ("KEY_MUTE", "left.tap"),
-        ("KEY_BRIGHTNESSUP", "right.up"),
-        ("KEY_BRIGHTNESSDOWN", "right.down"),
+        ("KEY_VOLUMEUP", "Slide up on the left edge"),
+        ("KEY_VOLUMEDOWN", "Slide down on the left edge"),
+        ("KEY_MUTE", "Tap on the left edge"),
+        ("KEY_BRIGHTNESSUP", "Slide up on the right edge"),
+        ("KEY_BRIGHTNESSDOWN", "Slide down on the right edge"),
     ] {
-        assert!(
-            report.contains(&format!("{key}: 1 binding ({binding})")),
-            "{report}"
-        );
+        assert!(report.contains(&format!("{binding} -> {key}")), "{report}");
     }
 }
 

@@ -3,9 +3,8 @@ use std::path::Path;
 use crate::config::{
     inspect_config_path, load_edgepad_config, ConfigPathError, DeviceConfig, EdgepadConfig,
 };
-use crate::core::{EdgeWidths, Zone};
 
-use super::labels::{device_config_value_label, zone_name};
+use super::labels::device_config_value_label;
 use super::{CheckStatus, DoctorCheck, DoctorSection};
 
 pub(super) struct ConfigurationChecks {
@@ -35,7 +34,7 @@ fn load_config(config_path: Option<&Path>, checks: &mut Vec<DoctorCheck>) -> Opt
         Err(err) => {
             let mut detail = err.to_string();
             if matches!(err, ConfigPathError::NotFound(_)) {
-                detail.push_str("; pass --config <file> or create ~/.config/edgepad/edgepad.toml");
+                detail.push_str("\nCreate the file or choose another one with --config <file>.");
             }
             checks.push(DoctorCheck::new(
                 CheckStatus::Fail,
@@ -58,15 +57,12 @@ fn load_config(config_path: Option<&Path>, checks: &mut Vec<DoctorCheck>) -> Opt
             checks.push(DoctorCheck::new(
                 CheckStatus::Ok,
                 DoctorSection::Config,
-                "file",
+                "settings",
                 format!(
-                    "device {}, default edge width {}, tap min {}ms, swipe min {}, {}, {}",
-                    device_config_value_label(&edgepad_config.device),
+                    "Default edge width: {}. Minimum tap: {} ms. Minimum swipe: {}.",
                     percent_label(edgepad_config.edge_width),
                     edgepad_config.tap_min_duration_ms,
-                    percent_label(edgepad_config.swipe_min_distance),
-                    gesture_binding_count_label(edgepad_config.gestures.len()),
-                    slider_count_label(edgepad_config.sliders.len())
+                    percent_label(edgepad_config.swipe_min_distance)
                 ),
             ));
             check_bindings(&edgepad_config, checks);
@@ -90,7 +86,7 @@ fn check_bindings(config: &EdgepadConfig, checks: &mut Vec<DoctorCheck>) {
             CheckStatus::Fail,
             DoctorSection::Config,
             "bindings",
-            "no bindings configured; add at least one [[gestures]] or [[sliders]] entry",
+            "Add at least one gesture or slider using [[gestures]] or [[sliders]].",
         ));
         return;
     }
@@ -108,7 +104,7 @@ fn check_bindings(config: &EdgepadConfig, checks: &mut Vec<DoctorCheck>) {
     checks.push(DoctorCheck::new(
         CheckStatus::Ok,
         DoctorSection::Config,
-        "zones",
+        "edges",
         active_zones_detail(config),
     ));
 }
@@ -121,23 +117,26 @@ fn select_device(
         (_, Some(device)) => {
             let detail = match loaded_config {
                 Some(config) => format!(
-                    "config device {} overridden by --device {}",
-                    device_config_value_label(&config.device),
-                    device_config_value_label(device)
+                    "Using --device {} instead of {} from the config",
+                    device_config_value_label(device),
+                    device_config_value_label(&config.device)
                 ),
-                None => format!("using --device {}", device_config_value_label(device)),
+                None => format!("Using --device {}", device_config_value_label(device)),
             };
             (device.clone(), CheckStatus::Warn, detail)
         }
         (Some(config), None) => (
             config.device.clone(),
             CheckStatus::Ok,
-            format!("using {}", device_config_value_label(&config.device)),
+            match &config.device {
+                DeviceConfig::Auto => "Automatic touchpad selection".to_string(),
+                DeviceConfig::Path(path) => path.display().to_string(),
+            },
         ),
         (None, None) => (
             DeviceConfig::Auto,
             CheckStatus::Warn,
-            "using auto because config was not loaded".to_string(),
+            "No config loaded. Default: automatic touchpad selection.".to_string(),
         ),
     };
     (
@@ -147,60 +146,26 @@ fn select_device(
 }
 
 fn active_zones_detail(config: &EdgepadConfig) -> String {
-    let active_zones: Vec<Zone> = ordered_zones()
-        .iter()
-        .copied()
-        .filter(|zone| {
-            config.gestures.iter().any(|binding| binding.zone == *zone)
-                || config.sliders.iter().any(|binding| binding.zone == *zone)
-        })
-        .collect();
-    let inactive_zones: Vec<Zone> = ordered_zones()
-        .iter()
-        .copied()
-        .filter(|zone| !active_zones.contains(zone))
-        .collect();
-
-    format!(
-        "claiming {}; passthrough {}; widths: {}",
-        zone_list_label(&active_zones),
-        zone_list_label(&inactive_zones),
-        edge_widths_label(config.active_edge_widths())
-    )
-}
-
-fn ordered_zones() -> [Zone; 4] {
-    [Zone::Left, Zone::Right, Zone::Top, Zone::Bottom]
-}
-
-fn zone_list_label(zones: &[Zone]) -> String {
-    if zones.is_empty() {
-        return "none".to_string();
+    let widths = config.active_edge_widths();
+    let mut active = Vec::new();
+    let mut normal = Vec::new();
+    for (edge, width) in [
+        ("left", widths.left),
+        ("right", widths.right),
+        ("top", widths.top),
+        ("bottom", widths.bottom),
+    ] {
+        if width > 0.0 {
+            active.push(format!("{edge} {}", percent_label(width)));
+        } else {
+            normal.push(edge);
+        }
     }
-
-    zones
-        .iter()
-        .map(|zone| zone_name(*zone))
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-fn edge_widths_label(widths: EdgeWidths) -> String {
-    format!(
-        "left {}, right {}, top {}, bottom {}",
-        edge_width_label(widths.left),
-        edge_width_label(widths.right),
-        edge_width_label(widths.top),
-        edge_width_label(widths.bottom)
-    )
-}
-
-fn edge_width_label(width: f32) -> String {
-    if width <= f32::EPSILON {
-        "off".to_string()
-    } else {
-        percent_label(width)
+    let mut detail = format!("Gestures: {}", active.join(", "));
+    if !normal.is_empty() {
+        detail.push_str(&format!("\nNormal touchpad use: {}", normal.join(", ")));
     }
+    detail
 }
 
 fn percent_label(value: f32) -> String {

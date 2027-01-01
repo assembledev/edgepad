@@ -10,14 +10,14 @@ pub(super) fn zone_name(zone: Zone) -> &'static str {
     }
 }
 
-pub(super) fn direction_name(direction: GestureDirection) -> &'static str {
+pub(super) fn gesture_name(direction: GestureDirection) -> &'static str {
     match direction {
-        GestureDirection::Up => "up",
-        GestureDirection::Down => "down",
-        GestureDirection::Left => "left",
-        GestureDirection::Right => "right",
-        GestureDirection::Tap => "tap",
-        GestureDirection::DoubleTap => "double-tap",
+        GestureDirection::Up => "Swipe up",
+        GestureDirection::Down => "Swipe down",
+        GestureDirection::Left => "Swipe left",
+        GestureDirection::Right => "Swipe right",
+        GestureDirection::Tap => "Tap",
+        GestureDirection::DoubleTap => "Double-tap",
     }
 }
 

@@ -115,8 +115,8 @@ fn stdout(output: &Output) -> String {
 fn doctor_unit_line(stdout: &str) -> &str {
     stdout
         .lines()
-        .find(|line| line.split_whitespace().nth(1) == Some("unit"))
-        .expect("doctor should report the unit")
+        .find(|line| line.split_whitespace().nth(1) == Some("status"))
+        .expect("doctor should report the service status")
 }
 
 #[test]
@@ -136,7 +136,7 @@ fn both_commands_query_the_same_service_fields_and_report_each_state() {
             "activating",
             "start",
             "warn",
-            "is loaded=loaded active=activating sub=start",
+            "is starting",
             "activating (start), pid 1234, waiting=seat",
         ),
         (
@@ -144,7 +144,7 @@ fn both_commands_query_the_same_service_fields_and_report_each_state() {
             "inactive",
             "dead",
             "fail",
-            "is inactive (dead)",
+            "is stopped. Start it with:",
             "inactive (dead), pid 1234, waiting=seat",
         ),
         (
@@ -152,7 +152,7 @@ fn both_commands_query_the_same_service_fields_and_report_each_state() {
             "failed",
             "failed",
             "fail",
-            "is failed (failed)",
+            "failed. Check the logs with:",
             "failed (failed), pid 1234, waiting=seat",
         ),
         (
@@ -160,7 +160,7 @@ fn both_commands_query_the_same_service_fields_and_report_each_state() {
             "inactive",
             "dead",
             "fail",
-            "is not installed in the user manager",
+            "is not installed for your account",
             "custom-edgepad.service is not installed",
         ),
     ] {
@@ -222,7 +222,7 @@ fn failed_queries_use_stderr_with_stdout_as_a_fallback() {
                 let line = doctor_unit_line(&stdout);
                 assert_eq!(line.split_whitespace().next(), Some("warn"));
                 assert!(
-                    line.ends_with(&format!("could not inspect {UNIT}: {expected}")),
+                    line.ends_with(&format!("Could not check {UNIT}: {expected}")),
                     "{stdout}"
                 );
             } else {
@@ -249,13 +249,10 @@ fn doctor_skips_the_unit_query_when_the_user_manager_is_unavailable() {
         .unwrap();
     let stdout = stdout(&output);
     assert!(
-        stdout.contains("systemctl --user failed: manager unavailable"),
+        stdout.contains("systemctl --user: manager unavailable"),
         "{stdout}"
     );
-    assert!(
-        doctor_unit_line(&stdout).ends_with("skipped because systemctl --user is not available"),
-        "{stdout}"
-    );
+    assert!(!stdout.contains("\nService\n"), "{stdout}");
     assert_eq!(fixture.calls(), vec!["--user show-environment"]);
 }
 
@@ -268,8 +265,8 @@ fn missing_systemctl_is_reported_as_an_inspection_error() {
         let stdout = stdout(&output);
         assert!(stdout.contains("failed to run systemctl:"), "{stdout}");
         if subcommand == "doctor" {
-            assert!(doctor_unit_line(&stdout)
-                .ends_with("skipped because systemctl --user is not available"));
+            assert!(stdout.contains("Could not check your user services."));
+            assert!(!stdout.contains("\nService\n"));
         } else {
             assert!(stdout.contains("Service  unknown: failed to run systemctl:"));
         }
