@@ -22,6 +22,7 @@ pub use bindings::{
     ActionConfig, CommandActionConfig, GestureActionConfig, GestureBindingConfig,
     SliderBindingConfig,
 };
+pub(crate) use device::resolve_auto_touchpad;
 pub use device::{DeviceConfig, DeviceResolveError};
 pub use validation::parse_edge_width;
 

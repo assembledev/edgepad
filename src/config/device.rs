@@ -89,7 +89,7 @@ impl DeviceConfig {
     /// readable touchpads.
     pub fn resolve(&self, input_root: &Path) -> Result<PathBuf, DeviceResolveError> {
         match self {
-            Self::Auto => resolve_auto_touchpad(input_root),
+            Self::Auto => resolve_auto_touchpad(input_root).map(|device| device.path),
             Self::Path(path) => Ok(path.clone()),
         }
     }
@@ -111,19 +111,22 @@ impl FromStr for DeviceConfig {
     }
 }
 
-fn resolve_auto_touchpad(input_root: &Path) -> Result<PathBuf, DeviceResolveError> {
+/// Diagnostics need the same selection as the daemon, including the device's axes.
+pub(crate) fn resolve_auto_touchpad(
+    input_root: &Path,
+) -> Result<DeviceSummary, DeviceResolveError> {
     let report =
         discover_device_report(input_root).map_err(|source| DeviceResolveError::Discovery {
             input_root: input_root.to_path_buf(),
             source,
         })?;
-    resolve_auto_touchpad_from_report(input_root, &report)
+    resolve_auto_touchpad_from_report(input_root, &report).cloned()
 }
 
-fn resolve_auto_touchpad_from_report(
+fn resolve_auto_touchpad_from_report<'a>(
     input_root: &Path,
-    report: &DiscoveryReport,
-) -> Result<PathBuf, DeviceResolveError> {
+    report: &'a DiscoveryReport,
+) -> Result<&'a DeviceSummary, DeviceResolveError> {
     if report.event_node_count == 0 {
         return Err(DeviceResolveError::NoEventDevices {
             input_root: input_root.to_path_buf(),
@@ -141,7 +144,7 @@ fn resolve_auto_touchpad_from_report(
             input_root: input_root.to_path_buf(),
             readable_count: report.summaries.len(),
         }),
-        [candidate] => Ok(candidate.path.clone()),
+        [candidate] => Ok(candidate),
         _ => Err(DeviceResolveError::AmbiguousTouchpads {
             input_root: input_root.to_path_buf(),
             candidates: candidates.into_iter().cloned().collect(),

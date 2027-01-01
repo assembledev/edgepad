@@ -4,10 +4,8 @@ use std::path::{Path, PathBuf};
 
 use evdev::Device;
 
-use crate::config::DeviceConfig;
-use crate::device::{
-    discover_device_report, format_device_line, touchpad_candidates, DiscoveryReport,
-};
+use crate::config::{resolve_auto_touchpad, DeviceConfig, DeviceResolveError};
+use crate::device::{format_device_line, DeviceSummary};
 
 use super::{CheckStatus, DoctorCheck, DoctorSection};
 
@@ -36,7 +34,7 @@ pub(super) fn check(device: &DeviceConfig, input_root: &Path, uinput_path: &Path
                 ),
             ),
         ),
-        DeviceConfig::Auto => auto_selection(discover_device_report(input_root), input_root),
+        DeviceConfig::Auto => auto_selection(resolve_auto_touchpad(input_root)),
     };
     let (input_open, input) = check_input(touchpad_path.as_deref());
     let (uinput_open, uinput) = check_uinput(uinput_path);
@@ -51,66 +49,42 @@ pub(super) fn check(device: &DeviceConfig, input_root: &Path, uinput_path: &Path
 }
 
 fn auto_selection(
-    discovery: io::Result<DiscoveryReport>,
-    input_root: &Path,
+    selection: Result<DeviceSummary, DeviceResolveError>,
 ) -> (Option<PathBuf>, DoctorCheck) {
-    let (path, status, detail) = match discovery {
-        Ok(discovery) if discovery.event_node_count == 0 => (
-            None,
-            CheckStatus::Fail,
-            format!("no event devices found under {}", input_root.display()),
-        ),
-        Ok(discovery) if discovery.summaries.is_empty() => (
-            None,
-            CheckStatus::Fail,
-            format!(
-                "{} event node(s) found under {}, but none were readable",
-                discovery.event_node_count,
-                input_root.display()
-            ),
-        ),
-        Ok(discovery) => {
-            let candidates = touchpad_candidates(&discovery.summaries);
-            match candidates.as_slice() {
-                [] => (
-                    None,
-                    CheckStatus::Fail,
-                    format!(
-                        "no touchpad candidates among {} readable event device(s)",
-                        discovery.summaries.len()
-                    ),
-                ),
-                [candidate] => (
-                    Some(candidate.path.clone()),
-                    CheckStatus::Ok,
-                    format_device_line(candidate),
-                ),
-                _ => {
-                    let devices = candidates
-                        .iter()
-                        .map(|candidate| candidate.path.display().to_string())
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    (
-                        None,
-                        CheckStatus::Fail,
-                        format!(
-                            "multiple touchpad candidates found; pass --device explicitly: {devices}"
-                        ),
-                    )
-                }
-            }
+    let (path, status, detail) = match selection {
+        Ok(device) => {
+            let detail = format_device_line(&device);
+            (Some(device.path), CheckStatus::Ok, detail)
         }
-        Err(err) => (
-            None,
-            CheckStatus::Fail,
-            format!("failed to list {}: {err}", input_root.display()),
-        ),
+        Err(err) => (None, CheckStatus::Fail, selection_error(err)),
     };
     (
         path,
         DoctorCheck::new(status, DoctorSection::Device, "touchpad", detail),
     )
+}
+
+fn selection_error(err: DeviceResolveError) -> String {
+    match err {
+        DeviceResolveError::Discovery { .. } => err.to_string(),
+        DeviceResolveError::NoEventDevices { input_root } => {
+            format!("no event devices found under {}", input_root.display())
+        }
+        DeviceResolveError::NoReadableEventDevices {
+            input_root,
+            event_node_count,
+        } => format!(
+            "{event_node_count} event node(s) found under {}, but none were readable",
+            input_root.display()
+        ),
+        DeviceResolveError::NoTouchpadCandidates { readable_count, .. } => {
+            format!("no touchpad candidates among {readable_count} readable event device(s)")
+        }
+        DeviceResolveError::AmbiguousTouchpads { candidates, .. } => format!(
+            "multiple touchpad candidates found; pass --device explicitly: {}",
+            crate::diagnostics::candidate_paths(&candidates)
+        ),
+    }
 }
 
 fn check_input(path: Option<&Path>) -> (bool, DoctorCheck) {

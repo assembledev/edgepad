@@ -33,20 +33,24 @@ fn auto_device_resolution_reports_empty_root() {
 #[test]
 fn auto_device_resolution_selects_single_touchpad_candidate() {
     let report = DiscoveryReport {
-        summaries: vec![device_summary(
-            "/dev/input/event5",
-            "Example Touchpad",
-            DeviceKind::Touchpad,
-        )],
-        event_node_count: 1,
-        unreadable_count: 0,
+        summaries: vec![
+            device_summary("/dev/input/event4", "Touchscreen", DeviceKind::Touchscreen),
+            device_summary(
+                "/dev/input/event5",
+                "Example Touchpad",
+                DeviceKind::Touchpad,
+            ),
+            device_summary("/dev/input/event6", "Keyboard", DeviceKind::Other),
+        ],
+        event_node_count: 4,
+        unreadable_count: 1,
     };
 
     let result = resolve_auto_touchpad_from_report(Path::new("/dev/input"), &report);
 
     assert_eq!(
         result.expect("one candidate should resolve"),
-        PathBuf::from("/dev/input/event5")
+        &report.summaries[1]
     );
 }
 

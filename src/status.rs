@@ -4,12 +4,11 @@ use std::path::{Path, PathBuf};
 use evdev::Device;
 
 use crate::config::{
-    default_edgepad_config_path, load_edgepad_config, DeviceConfig, EdgepadConfig,
+    default_edgepad_config_path, load_edgepad_config, resolve_auto_touchpad, DeviceConfig,
+    DeviceResolveError, EdgepadConfig,
 };
 use crate::core::{GestureDirection, SliderAxis, Zone};
-use crate::device::{
-    discover_device_report, summary_from_device, touchpad_candidates, AxisInfo, DeviceSummary,
-};
+use crate::device::{summary_from_device, AxisInfo, DeviceSummary};
 
 mod service;
 
@@ -194,7 +193,7 @@ fn device_status_line(
                     path.display()
                 )
             }),
-        DeviceConfig::Auto => auto_status_device(input_root),
+        DeviceConfig::Auto => resolve_auto_touchpad(input_root).map_err(auto_status_error),
     };
     match selected {
         Ok(device) => (
@@ -208,41 +207,28 @@ fn device_status_line(
     }
 }
 
-fn auto_status_device(input_root: &Path) -> Result<DeviceSummary, String> {
-    let discovery = discover_device_report(input_root).map_err(|err| {
-        format!(
-            "auto failed: failed to list {}: {err}",
+fn auto_status_error(err: DeviceResolveError) -> String {
+    let detail = match err {
+        DeviceResolveError::Discovery { .. } => err.to_string(),
+        DeviceResolveError::NoEventDevices { input_root } => {
+            format!("no event devices under {}", input_root.display())
+        }
+        DeviceResolveError::NoReadableEventDevices {
+            input_root,
+            event_node_count,
+        } => format!(
+            "{event_node_count} event device(s) found under {}, but none were readable",
             input_root.display()
-        )
-    })?;
-    if discovery.event_node_count == 0 {
-        return Err(format!(
-            "auto failed: no event devices under {}",
-            input_root.display()
-        ));
-    }
-    if discovery.summaries.is_empty() {
-        return Err(format!(
-            "auto failed: {} event device(s) found under {}, but none were readable",
-            discovery.event_node_count,
-            input_root.display()
-        ));
-    }
-    match touchpad_candidates(&discovery.summaries).as_slice() {
-        [] => Err(format!(
-            "auto failed: no touchpad candidates among {} readable event device(s)",
-            discovery.summaries.len()
-        )),
-        [candidate] => Ok((*candidate).clone()),
-        candidates => Err(format!(
-            "auto failed: multiple touchpad candidates: {}",
-            candidates
-                .iter()
-                .map(|candidate| candidate.path.display().to_string())
-                .collect::<Vec<_>>()
-                .join(", ")
-        )),
-    }
+        ),
+        DeviceResolveError::NoTouchpadCandidates { readable_count, .. } => {
+            format!("no touchpad candidates among {readable_count} readable event device(s)")
+        }
+        DeviceResolveError::AmbiguousTouchpads { candidates, .. } => format!(
+            "multiple touchpad candidates: {}",
+            crate::diagnostics::candidate_paths(&candidates)
+        ),
+    };
+    format!("auto failed: {detail}")
 }
 
 #[derive(Clone, Copy, Default)]
