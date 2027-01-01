@@ -50,20 +50,14 @@ fn center_touch_passthrough_preserves_frame_boundaries() {
 }
 
 #[test]
-fn mixed_edge_and_center_passthrough_preserves_only_center_frames() {
-    let outputs = run_fixture(include_str!("fixtures/mixed-edge-and-center.ev"));
-
-    assert_eq!(
-        passthrough_frames(&outputs),
-        vec![
-            vec![
-                Event::slot(1),
-                Event::tracking_id(200),
-                Event::x(500),
-                Event::y(300),
-            ],
-            vec![Event::slot(1), Event::x(510), Event::y(310)],
-            vec![Event::slot(1), Event::tracking_id(-1)],
-        ]
-    );
+fn simultaneous_edge_and_center_touches_both_pass_through() {
+    let input = include_str!("fixtures/mixed-edge-and-center.ev");
+    let outputs = run_fixture(input);
+    let frames: Vec<_> = parse_frames(input)
+        .unwrap()
+        .into_iter()
+        .map(|frame| frame.events)
+        .collect();
+    assert_eq!(passthrough_frames(&outputs), frames);
+    assert!(outputs.iter().all(|out| out.gestures.is_empty()));
 }

@@ -164,7 +164,15 @@ fn buttonpad_press_promotes_claimed_contact_and_cancels_edge_gesture() {
 
 #[test]
 fn buttonpad_press_promotes_all_claimed_contacts_for_clickfinger() {
-    let mut engine = Engine::new(test_caps(), EdgeWidths::all(0.10));
+    let mut engine = Engine::with_options(
+        test_caps(),
+        EdgeWidths::all(0.10),
+        vec![],
+        EngineOptions {
+            single_finger: false,
+            ..EngineOptions::default()
+        },
+    );
     engine.set_buttonpad(true);
 
     engine
@@ -887,6 +895,48 @@ fn double_tap_emits_one_sequence_gesture_after_second_valid_tap() {
 }
 
 #[test]
+fn same_frame_handoff_can_start_an_edge_double_tap_in_either_slot_order() {
+    let lift = [Event::slot(1), Event::tracking_id(-1)];
+    let edge = [
+        Event::slot(0),
+        Event::tracking_id(101),
+        Event::x(20),
+        Event::y(300),
+    ];
+    for handoff in [
+        [lift.as_slice(), edge.as_slice()].concat(),
+        [edge.as_slice(), lift.as_slice()].concat(),
+    ] {
+        let mut engine = double_tap_engine(true);
+        engine
+            .process_frame_at(
+                &[
+                    Event::slot(1),
+                    Event::tracking_id(100),
+                    Event::x(500),
+                    Event::y(300),
+                ],
+                Duration::ZERO,
+            )
+            .unwrap();
+        let down = engine
+            .process_frame_at(&handoff, Duration::from_millis(100))
+            .unwrap();
+        assert_eq!(down.passthrough, lift);
+        let up = engine
+            .process_frame_at(
+                &[Event::slot(0), Event::tracking_id(-1)],
+                Duration::from_millis(160),
+            )
+            .unwrap();
+        assert!(up.gestures.is_empty());
+        let (_, second_up) = timed_left_tap(&mut engine, 102, 20, 300, 240, 300);
+        assert_eq!(second_up.gestures.len(), 1);
+        assert_eq!(second_up.gestures[0].direction, GestureDirection::DoubleTap);
+    }
+}
+
+#[test]
 fn double_tap_reuses_type_b_slot_coordinates_when_kernel_omits_unchanged_axes() {
     let mut engine = double_tap_engine(true);
     timed_left_tap(&mut engine, 102, 20, 300, 1000, 1060);
@@ -928,6 +978,7 @@ fn new_frame_coordinates_override_retained_slot_position_before_ownership() {
     assert_eq!(center_down.gestures[0].direction, GestureDirection::Tap);
     assert!(center_down.passthrough.contains(&Event::tracking_id(105)));
     assert!(center_down.passthrough.contains(&Event::x(500)));
+    assert!(center_down.passthrough.contains(&Event::y(300)));
 }
 
 #[test]
@@ -971,8 +1022,11 @@ fn overlapping_contacts_cannot_form_a_temporal_double_tap() {
 
     assert_eq!(first_up.gestures.len(), 1);
     assert_eq!(first_up.gestures[0].direction, GestureDirection::Tap);
-    assert_eq!(second_up.gestures.len(), 1);
-    assert_eq!(second_up.gestures[0].direction, GestureDirection::Tap);
+    assert!(second_up.gestures.is_empty());
+    assert_eq!(
+        second_up.passthrough,
+        [Event::slot(1), Event::tracking_id(-1)]
+    );
     assert!(engine.next_deadline().is_none());
 }
 

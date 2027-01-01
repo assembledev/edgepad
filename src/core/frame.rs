@@ -139,6 +139,7 @@ impl Engine {
             self.expire_pending_tap(timestamp, &mut output);
         }
 
+        let mut finger_started = false;
         for event in frame.iter().copied() {
             match event {
                 Event::SynDropped => {
@@ -157,35 +158,15 @@ impl Engine {
                         .get(&(slot, tracking_id))
                         .copied()
                         .unwrap_or_default();
-                    let another_contact_active = self
-                        .slots
-                        .iter()
-                        .filter_map(|slot| slot.contact.as_ref())
-                        .any(|contact| !contact.gesture_rejected);
-                    let mut contact = Contact::new(
-                        tracking_id,
-                        timestamp,
-                        !another_contact_active && !tool.is_palm(),
-                    );
+                    let mut contact = Contact::new(tracking_id, timestamp);
                     if tool.is_palm() {
                         contact.reject_gestures();
+                    } else {
+                        finger_started = true;
                     }
                     let slot_state = self.slot_mut(slot)?;
                     slot_state.begin_contact(slot, contact)?;
                     slot_state.memory.tool_type = tool.tool_type;
-                    // Double taps are sequential. Overlapping fingers invalidate
-                    // pairing; palms must not interrupt a legitimate finger sequence.
-                    if another_contact_active && !tool.is_palm() {
-                        for contact in self
-                            .slots
-                            .iter_mut()
-                            .filter_map(|slot| slot.contact.as_mut())
-                        {
-                            contact.tap_sequence_eligible = false;
-                            contact.tap_sequence_match = false;
-                        }
-                        self.flush_pending_tap(&mut output);
-                    }
                 }
                 Event::TrackingId(_) => {
                     self.release_current_slot(event, timestamp, &mut output)?;
@@ -254,6 +235,26 @@ impl Engine {
             }
         }
 
+        // A lift and a new touch can arrive in either order in the same frame.
+        // Only fingers still down together overlap.
+        let fingers = self
+            .slots
+            .iter()
+            .filter_map(|slot| slot.contact.as_ref())
+            .filter(|contact| !contact.gesture_rejected);
+        if finger_started && fingers.count() > 1 {
+            for contact in self
+                .slots
+                .iter_mut()
+                .filter_map(|slot| slot.contact.as_mut())
+            {
+                if contact.began_in_frame && !contact.gesture_rejected {
+                    contact.started_with_other_finger = true;
+                }
+                contact.tap_sequence_eligible = false;
+            }
+            self.flush_pending_tap(&mut output);
+        }
         self.finalize_contacts_started_in_frame(&mut output)?;
 
         Ok(output)

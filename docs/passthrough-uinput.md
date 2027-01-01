@@ -4,6 +4,11 @@
 
 The live path reads a physical touchpad, claims contacts that start inside configured edge zones, and forwards unclaimed contacts through `/dev/uinput`. The compositor still sees one touchpad stream: edge gestures become actions, center touches remain pointer input.
 
+With [single-finger mode](configuration.md#single-finger-mode) enabled (the default),
+only a finger that starts alone can be claimed. Fingers that start in the same
+input frame all pass through. A later finger also passes through without
+changing the first finger's ownership.
+
 ## Firmware palm rejection
 
 Palm rejection prevents accidental edge gestures and slider actions caused by

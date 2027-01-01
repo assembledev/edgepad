@@ -60,6 +60,28 @@ fn assert_end(events: &[SliderEvent], kind: SliderEndKind) {
 }
 
 #[test]
+fn a_second_finger_passes_through_without_interrupting_a_slider() {
+    let mut engine = engine();
+    start_drag(&mut engine);
+    let second = [
+        Event::slot(1),
+        Event::tracking_id(43),
+        Event::x(800),
+        Event::y(990),
+    ];
+    let down = engine.process_frame(&second).unwrap();
+    assert_eq!(down.passthrough, second);
+    assert!(down.slider_events.is_empty());
+
+    let motion = engine
+        .process_frame(&[Event::slot(0), Event::x(550)])
+        .unwrap();
+    assert_eq!(motion.slider_steps().len(), 1);
+    let up = engine.process_frame(&[Event::tracking_id(-1)]).unwrap();
+    assert_end(&up.slider_events, SliderEndKind::Release);
+}
+
+#[test]
 fn lift_runs_after_final_movement_in_the_same_frame() {
     let mut engine = engine();
     start_drag(&mut engine);

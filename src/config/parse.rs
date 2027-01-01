@@ -38,6 +38,9 @@ impl EdgepadConfig {
         if let Some(palm_rejection) = raw.palm_rejection {
             config.palm_rejection = palm_rejection;
         }
+        if let Some(single_finger) = raw.single_finger {
+            config.single_finger = single_finger;
+        }
         if let Some(edge_width) = raw.edge_width {
             config.edge_width = validate_edge_width(edge_width, "edge_width")?;
         }

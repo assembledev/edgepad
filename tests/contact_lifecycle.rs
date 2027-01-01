@@ -49,6 +49,45 @@ fn coordinates_before_or_after_tracking_id_resolve_the_same_contact() {
 }
 
 #[test]
+fn edge_finger_joining_a_center_touch_passes_through_until_lift() {
+    let mut engine = engine(true);
+    let center = [
+        Event::slot(3),
+        Event::tracking_id(10),
+        Event::x(500),
+        Event::y(300),
+    ];
+    let edge = [
+        Event::slot(4),
+        Event::tracking_id(11),
+        Event::x(20),
+        Event::y(300),
+    ];
+    assert_eq!(engine.process_frame(&center).unwrap().passthrough, center);
+    assert_eq!(engine.process_frame(&edge).unwrap().passthrough, edge);
+
+    for frame in [
+        [Event::slot(4), Event::y(450)],
+        [Event::slot(3), Event::tracking_id(-1)],
+        [Event::slot(4), Event::y(600)],
+        [Event::slot(4), Event::tracking_id(-1)],
+    ] {
+        let output = engine.process_frame(&frame).unwrap();
+        assert_eq!(output.passthrough, frame);
+        assert!(output.slider_events.is_empty());
+        assert!(output.gestures.is_empty());
+    }
+
+    // A fresh touch in the same slot can use the slider again.
+    engine.process_frame(&[Event::tracking_id(12)]).unwrap();
+    assert!(!engine
+        .process_frame(&[Event::y(400)])
+        .unwrap()
+        .slider_steps()
+        .is_empty());
+}
+
+#[test]
 fn ownership_waits_for_missing_coordinates_across_frames() {
     let mut engine = engine(false);
     let first = [Event::slot(3), Event::tracking_id(10), Event::x(500)];
@@ -74,7 +113,11 @@ fn incomplete_contact_discards_held_input_on_lift() {
 
     let frame = [Event::tracking_id(11), Event::y(300)];
     let down = engine.process_frame(&frame).unwrap();
-    assert_eq!(down.passthrough, [Event::slot(3), frame[0], frame[1]]);
+    // The slot retains X, but the incomplete contact's tracking ID is gone.
+    assert_eq!(
+        down.passthrough,
+        [Event::slot(3), frame[0], frame[1], Event::x(500)]
+    );
 }
 
 #[test]

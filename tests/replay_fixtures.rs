@@ -126,9 +126,18 @@ fn center_touch_fixture_passes_through_from_down_to_release() {
 }
 
 #[test]
-fn mixed_edge_and_center_fixture_claims_only_edge_slot() {
-    let outputs = run_fixture(include_str!("fixtures/mixed-edge-and-center.ev"))
-        .expect("mixed fixture should run through engine");
+fn disabling_single_finger_claims_only_the_edge_slot() {
+    let frames = parse_frames(include_str!("fixtures/mixed-edge-and-center.ev")).unwrap();
+    let mut engine = Engine::with_options(
+        test_caps(),
+        EdgeWidths::all(0.10),
+        vec![],
+        EngineOptions {
+            single_finger: false,
+            ..EngineOptions::default()
+        },
+    );
+    let outputs = run_frames(&mut engine, &frames).unwrap();
 
     assert_eq!(
         collect_passthrough(&outputs),

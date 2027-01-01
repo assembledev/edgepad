@@ -4,6 +4,7 @@ use std::time::Duration;
 
 pub const MT_TOOL_PALM: i32 = 2;
 pub const DEFAULT_PALM_REJECTION: bool = true;
+pub const DEFAULT_SINGLE_FINGER: bool = true;
 
 pub const DEFAULT_TAP_MIN_DURATION_MS: u64 = 40;
 pub const DEFAULT_TAP_MAX_DURATION_MS: u64 = 180;
@@ -174,6 +175,8 @@ pub struct SliderSpec {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EngineOptions {
     pub palm_rejection: bool,
+    /// Only start an edge gesture when the finger lands alone.
+    pub single_finger: bool,
     pub tap_min_duration: Duration,
     pub tap_max_duration: Duration,
     /// Per-axis normalized distance used for both tap slop and swipe detection.
@@ -189,6 +192,7 @@ impl Default for EngineOptions {
     fn default() -> Self {
         Self {
             palm_rejection: DEFAULT_PALM_REJECTION,
+            single_finger: DEFAULT_SINGLE_FINGER,
             tap_min_duration: Duration::from_millis(DEFAULT_TAP_MIN_DURATION_MS),
             tap_max_duration: Duration::from_millis(DEFAULT_TAP_MAX_DURATION_MS),
             swipe_min_distance: DEFAULT_SWIPE_MIN_DISTANCE,

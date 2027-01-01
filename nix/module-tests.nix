@@ -250,6 +250,7 @@ let
       grep -F 'swipe_min_distance = 0.03' ${homeConfigFile}
       grep -F 'palm_rejection = true' ${homeConfigFile}
       grep -F 'palm_rejection = false' ${homePalmDisabledConfigFile}
+      grep -F 'single_finger = true' ${homeConfigFile}
       grep -F '[[gestures]]' ${homeConfigFile}
       grep -F 'zone = "right"' ${homeConfigFile}
       grep -F 'direction = "down"' ${homeConfigFile}

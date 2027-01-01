@@ -90,7 +90,9 @@ impl Engine {
         let (Some(start_x), Some(start_y)) = (contact.start_x, contact.start_y) else {
             return Ok(());
         };
-        let zone = if self.buttonpad && !self.pressed_physical_buttons.is_empty() {
+        let zone = if (self.options.single_finger && contact.started_with_other_finger)
+            || (self.buttonpad && !self.pressed_physical_buttons.is_empty())
+        {
             None
         } else {
             self.zone_for_position(start_x, start_y)
@@ -103,10 +105,18 @@ impl Engine {
                 .as_mut()
                 .expect("contact is being classified")
                 .ownership = Ownership::Passthrough;
-            let held_events = std::mem::take(&mut state.held_events);
+            let mut held_events = std::mem::take(&mut state.held_events);
             let tool_type = state.memory.tool_type;
             if !rejected {
                 self.flush_pending_tap(output);
+            }
+            // A hidden gesture may have changed the physical slot's position
+            // without updating the virtual one. Fill in axes Linux omitted.
+            if !held_events.iter().any(|event| matches!(event, Event::X(_))) {
+                held_events.push(Event::x(start_x));
+            }
+            if !held_events.iter().any(|event| matches!(event, Event::Y(_))) {
+                held_events.push(Event::y(start_y));
             }
             for event in held_events {
                 self.push_passthrough_event_for_slot(slot, event, output);

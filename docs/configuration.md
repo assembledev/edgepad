@@ -180,6 +180,21 @@ edge. `left_edge_width`, `right_edge_width`, `top_edge_width`, and
 `bottom_edge_width` override individual edges. Omitted overrides use `edge_width`.
 Only edges with bindings reserve space for gestures.
 
+## Single-finger mode
+
+By default, an edge gesture starts only when one finger lands on the touchpad
+by itself. If two fingers land together, both work normally for scrolling or
+zooming. If you add a finger during an edge gesture, the gesture continues
+and the new finger works normally until you lift it. Touches recognized as
+palms don't count as fingers.
+
+To allow new edge gestures while another finger is down, put this above the
+first `[[gestures]]` or `[[sliders]]` section and reload Edgepad:
+
+```toml
+single_finger = false
+```
+
 ## Palm rejection
 
 Edgepad can ignore accidental touches when your touchpad tells it which

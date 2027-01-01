@@ -8,6 +8,7 @@ use serde::Deserialize;
 pub(super) struct RawEdgepadConfig {
     pub(super) device: Option<String>,
     pub(super) palm_rejection: Option<bool>,
+    pub(super) single_finger: Option<bool>,
     pub(super) edge_width: Option<f32>,
     pub(super) left_edge_width: Option<f32>,
     pub(super) right_edge_width: Option<f32>,
