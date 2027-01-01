@@ -62,6 +62,7 @@ impl EdgepadConfig {
     pub fn engine_options(&self) -> EngineOptions {
         EngineOptions {
             palm_rejection: self.palm_rejection,
+            single_finger: self.single_finger,
             tap_min_duration: Duration::from_millis(self.tap_min_duration_ms),
             tap_max_duration: Duration::from_millis(self.tap_max_duration_ms),
             swipe_min_distance: self.swipe_min_distance,

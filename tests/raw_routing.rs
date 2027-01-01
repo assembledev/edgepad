@@ -179,7 +179,7 @@ fn buttonpad_contact_and_press_in_same_frame_start_as_passthrough() {
 }
 
 #[test]
-fn route_raw_frame_keeps_only_center_slot_raw_events_in_mixed_frame() {
+fn simultaneous_touches_on_opposite_edges_both_pass_through() {
     let mut engine = test_engine();
     let frame = RawFrame::new(vec![
         RawEvent::abs_mt_slot(0),
@@ -188,21 +188,12 @@ fn route_raw_frame_keeps_only_center_slot_raw_events_in_mixed_frame() {
         RawEvent::abs_mt_position_y(300),
         RawEvent::abs_mt_slot(1),
         RawEvent::abs_mt_tracking_id(200),
-        RawEvent::abs_mt_position_x(500),
+        RawEvent::abs_mt_position_x(980),
         RawEvent::abs_mt_position_y(300),
     ]);
 
-    let routed = route_raw_frame(&mut engine, &frame).expect("mixed frame should route");
-
-    assert_eq!(
-        routed.passthrough,
-        vec![
-            RawEvent::abs_mt_slot(1),
-            RawEvent::abs_mt_tracking_id(200),
-            RawEvent::abs_mt_position_x(500),
-            RawEvent::abs_mt_position_y(300),
-        ]
-    );
+    let routed = route_raw_frame(&mut engine, &frame).unwrap();
+    assert_eq!(routed.passthrough, frame.events);
     assert!(routed.gestures.is_empty());
     assert!(!routed.resync_required);
 }

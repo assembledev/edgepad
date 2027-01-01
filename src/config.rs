@@ -29,7 +29,8 @@ pub const DEFAULT_EDGE_WIDTH: f32 = 0.10;
 pub const DEFAULT_SLIDER_STEP: f32 = 0.04;
 pub use crate::core::{
     DEFAULT_DOUBLE_TAP_MAX_DISTANCE, DEFAULT_DOUBLE_TAP_TIMEOUT_MS, DEFAULT_PALM_REJECTION,
-    DEFAULT_SWIPE_MIN_DISTANCE, DEFAULT_TAP_MAX_DURATION_MS, DEFAULT_TAP_MIN_DURATION_MS,
+    DEFAULT_SINGLE_FINGER, DEFAULT_SWIPE_MIN_DISTANCE, DEFAULT_TAP_MAX_DURATION_MS,
+    DEFAULT_TAP_MIN_DURATION_MS,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -37,6 +38,7 @@ pub struct EdgepadConfig {
     pub device: DeviceConfig,
     pub edge_width: f32,
     pub palm_rejection: bool,
+    pub single_finger: bool,
     pub edge_width_overrides: EdgeWidthOverrides,
     pub tap_min_duration_ms: u64,
     pub tap_max_duration_ms: u64,
@@ -61,6 +63,7 @@ impl Default for EdgepadConfig {
             device: DeviceConfig::Auto,
             edge_width: DEFAULT_EDGE_WIDTH,
             palm_rejection: DEFAULT_PALM_REJECTION,
+            single_finger: DEFAULT_SINGLE_FINGER,
             edge_width_overrides: EdgeWidthOverrides::default(),
             tap_min_duration_ms: DEFAULT_TAP_MIN_DURATION_MS,
             tap_max_duration_ms: DEFAULT_TAP_MAX_DURATION_MS,

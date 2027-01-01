@@ -149,6 +149,7 @@ let
       double_tap_max_distance = cfg.doubleTapMaxDistance;
       swipe_min_distance = cfg.swipeMinDistance;
       palm_rejection = cfg.palmRejection;
+      single_finger = cfg.singleFinger;
       gestures = map (gesture: {
         inherit (gesture) zone direction action;
       }) cfg.gestures;
@@ -184,6 +185,12 @@ in
       type = lib.types.bool;
       default = true;
       description = "Reject firmware-labeled palm contacts. Changes restart the service.";
+    };
+
+    singleFinger = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Start edge gestures only when the finger lands alone.";
     };
 
     edgeWidth = lib.mkOption {

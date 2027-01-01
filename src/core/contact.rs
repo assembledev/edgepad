@@ -36,6 +36,7 @@ pub(super) struct Contact {
     pub(super) current_y: Option<i32>,
     pub(super) gesture_rejected: bool,
     pub(super) began_in_frame: bool,
+    pub(super) started_with_other_finger: bool,
     pub(super) started_at: Option<Duration>,
     // Eligibility permits double-tap pairing; a match identifies the second contact.
     pub(super) tap_sequence_eligible: bool,
@@ -53,11 +54,7 @@ pub(super) struct ClassifiedContact {
 }
 
 impl Contact {
-    pub(super) fn new(
-        tracking_id: i32,
-        started_at: Option<Duration>,
-        sequence_eligible: bool,
-    ) -> Self {
+    pub(super) fn new(tracking_id: i32, started_at: Option<Duration>) -> Self {
         Self {
             tracking_id,
             active_slider: None,
@@ -69,8 +66,9 @@ impl Contact {
             current_y: None,
             gesture_rejected: false,
             began_in_frame: true,
+            started_with_other_finger: false,
             started_at,
-            tap_sequence_eligible: sequence_eligible,
+            tap_sequence_eligible: true,
             tap_sequence_match: false,
             slider_anchor: None,
         }
@@ -84,7 +82,7 @@ impl Contact {
             current_x: Some(snapshot.x),
             current_y: Some(snapshot.y),
             began_in_frame: false,
-            ..Self::new(snapshot.tracking_id, None, true)
+            ..Self::new(snapshot.tracking_id, None)
         };
         if tool_type == Some(MT_TOOL_PALM) {
             contact.reject_gestures();

@@ -51,6 +51,7 @@ fn daemon_reload_applies_valid_config_and_preserves_cli_overrides() {
             device = "/dev/input/event9"
             edge_width = 0.30
             right_edge_width = 0.35
+            single_finger = false
 
             [[gestures]]
             zone = "right"
@@ -75,6 +76,7 @@ fn daemon_reload_applies_valid_config_and_preserves_cli_overrides() {
     assert_eq!(runtime.active_config().gestures[0].zone, Zone::Right);
     assert_eq!(recognition.edge_widths.right, 0.15);
     assert_eq!(recognition.edge_widths.left, 0.0);
+    assert!(!recognition.engine_options.single_finger);
     runtime.shutdown();
     fs::remove_file(config_path).expect("test config should be removed");
 }

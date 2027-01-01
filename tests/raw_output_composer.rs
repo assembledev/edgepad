@@ -1,4 +1,4 @@
-use edgepad::core::{AxisRange, Capabilities, EdgeWidths, Engine};
+use edgepad::core::{AxisRange, Capabilities, EdgeWidths, Engine, EngineOptions};
 use edgepad::raw::{
     route_raw_frame, RawEvent, RawFrame, RawOutputComposer, RoutedRawFrame, BTN_LEFT, EV_KEY,
 };
@@ -14,6 +14,18 @@ fn test_capabilities() -> Capabilities {
 
 fn test_engine() -> Engine {
     Engine::new(test_capabilities(), EdgeWidths::all(0.10))
+}
+
+fn independent_contacts_engine() -> Engine {
+    Engine::with_options(
+        test_capabilities(),
+        EdgeWidths::all(0.10),
+        vec![],
+        EngineOptions {
+            single_finger: false,
+            ..EngineOptions::default()
+        },
+    )
 }
 
 fn route_and_compose(
@@ -84,7 +96,7 @@ fn compose_frame_does_not_leak_touch_or_abs_xy_for_claimed_edge_slot() {
 
 #[test]
 fn compose_frame_uses_center_slot_for_legacy_state_when_raw_abs_xy_belong_to_edge_slot() {
-    let mut engine = test_engine();
+    let mut engine = independent_contacts_engine();
     let mut composer = RawOutputComposer::new(test_capabilities());
 
     let output = route_and_compose(
@@ -154,7 +166,7 @@ fn compose_frame_releases_legacy_state_when_last_passthrough_contact_ends() {
 
 #[test]
 fn passthrough_release_carries_slot_context_after_claimed_slot_switch() {
-    let mut engine = test_engine();
+    let mut engine = independent_contacts_engine();
     let mut composer = RawOutputComposer::new(test_capabilities());
 
     let _ = route_and_compose(
@@ -262,6 +274,39 @@ fn passthrough_start_carries_slot_context_after_claimed_slot_switch() {
             RawEvent::abs_y(300),
         ]
     );
+}
+
+#[test]
+fn second_finger_on_the_edge_uses_the_position_hidden_by_a_previous_gesture() {
+    let mut engine = test_engine();
+    let mut composer = RawOutputComposer::new(test_capabilities());
+    let mut send = |events| route_and_compose(&mut engine, &mut composer, RawFrame::new(events));
+
+    // The desktop last saw slot 0 at X=500. Edgepad alone saw it move to X=20.
+    for (id, x) in [(1, 500), (2, 20)] {
+        send(vec![
+            RawEvent::abs_mt_tracking_id(id),
+            RawEvent::abs_mt_position_x(x),
+            RawEvent::abs_mt_position_y(300),
+        ]);
+        send(vec![RawEvent::abs_mt_tracking_id(-1)]);
+    }
+    send(vec![
+        RawEvent::abs_mt_slot(1),
+        RawEvent::abs_mt_tracking_id(3),
+        RawEvent::abs_mt_position_x(600),
+        RawEvent::abs_mt_position_y(300),
+    ]);
+
+    // The physical X hasn't changed, so only Y is reported.
+    let output = send(vec![
+        RawEvent::abs_mt_slot(0),
+        RawEvent::abs_mt_tracking_id(4),
+        RawEvent::abs_mt_position_y(400),
+    ]);
+    assert!(output.contains(&RawEvent::abs_mt_position_x(20)));
+    assert!(output.contains(&RawEvent::abs_x(20)));
+    assert!(output.contains(&RawEvent::abs_y(400)));
 }
 
 #[test]

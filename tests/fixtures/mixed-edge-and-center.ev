@@ -1,5 +1,4 @@
-# Slot 0 starts on the left edge and is claimed.
-# Slot 1 starts in the center and must pass through normally.
+# Two fingers land together, one on the left edge and one in the center.
 ABS_MT_SLOT 0
 ABS_MT_TRACKING_ID 100
 ABS_MT_POSITION_X 20

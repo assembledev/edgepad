@@ -63,6 +63,19 @@ fn edgepad_config_parses_device_edge_width_and_gesture_bindings() {
 }
 
 #[test]
+fn single_finger_defaults_on_and_can_be_disabled() {
+    assert!(
+        EdgepadConfig::parse("")
+            .unwrap()
+            .engine_options()
+            .single_finger
+    );
+    let disabled = EdgepadConfig::parse("single_finger = false").unwrap();
+    assert!(!disabled.engine_options().single_finger);
+    assert!(EdgepadConfig::parse("single_finger = \"false\"").is_err());
+}
+
+#[test]
 fn palm_rejection_defaults_on_and_can_be_disabled() {
     let defaults = EdgepadConfig::parse("").unwrap();
     assert!(defaults.palm_rejection);

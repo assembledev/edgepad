@@ -23,8 +23,9 @@ pub use types::{
     AxisRange, Capabilities, EdgeWidths, EngineOptions, Event, FrameOutput, Gesture,
     GestureDirection, ResyncContact, SliderAxis, SliderDirection, SliderEnd, SliderEndKind,
     SliderEvent, SliderSpec, SliderStep, SlotError, Zone, ZoneSet, DEFAULT_DOUBLE_TAP_MAX_DISTANCE,
-    DEFAULT_DOUBLE_TAP_TIMEOUT_MS, DEFAULT_PALM_REJECTION, DEFAULT_SWIPE_MIN_DISTANCE,
-    DEFAULT_TAP_MAX_DURATION_MS, DEFAULT_TAP_MIN_DURATION_MS, MT_TOOL_PALM,
+    DEFAULT_DOUBLE_TAP_TIMEOUT_MS, DEFAULT_PALM_REJECTION, DEFAULT_SINGLE_FINGER,
+    DEFAULT_SWIPE_MIN_DISTANCE, DEFAULT_TAP_MAX_DURATION_MS, DEFAULT_TAP_MIN_DURATION_MS,
+    MT_TOOL_PALM,
 };
 
 use contact::{Contact, ContactPhase, Ownership};
