@@ -7,7 +7,7 @@ use std::fs;
 use edgepad::core::{AxisRange, Capabilities, Engine, SliderEndKind, SliderEvent};
 use edgepad::raw::{
     parse_raw_dump_file, route_raw_frame, route_recognition_deadline, write_raw_output_frame,
-    RawOutputComposer, RawOutputSink, RecordingRawOutputSink,
+    CountingRawOutputSink, RawOutputComposer, RawOutputSink,
 };
 use edgepad::replay::{parse_replay_file, replay_stats, run_frames};
 
@@ -150,7 +150,7 @@ pub(super) fn replay_raw(args: &ReplayArgs) -> Result<(), String> {
     let mut slider_steps = Vec::new();
     let mut slider_events = Vec::new();
     let mut resync_required = false;
-    let mut sink = RecordingRawOutputSink::default();
+    let mut sink = CountingRawOutputSink::default();
 
     for frame in &raw_dump.frames {
         let routed = route_raw_frame(&mut engine, frame)
@@ -176,12 +176,6 @@ pub(super) fn replay_raw(args: &ReplayArgs) -> Result<(), String> {
     sink.write_frame(&finish_frame)
         .map_err(|err| format!("raw output finish {err}"))?;
 
-    let composed_events = sink
-        .frames()
-        .iter()
-        .map(|frame| frame.events.len())
-        .sum::<usize>();
-
     println!(
         "capabilities: {capability_source} slots={}..={} x={}..={} y={}..={}",
         capabilities.slot_min,
@@ -194,7 +188,7 @@ pub(super) fn replay_raw(args: &ReplayArgs) -> Result<(), String> {
     println!("raw_frames: {}", raw_dump.frames.len());
     println!("raw_events: total={raw_events}");
     println!("recognizer_passthrough_events: {recognizer_passthrough_events}");
-    println!("composed_events: {composed_events}");
+    println!("composed_events: {}", sink.event_count);
     println!("gestures: {}", gestures.len());
     for gesture in gestures {
         println!(

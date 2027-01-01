@@ -19,6 +19,6 @@ pub use routing::{
     RoutedRawFrame,
 };
 pub use sink::{
-    write_raw_output_frame, RawFrameWriteError, RawOutputError, RawOutputSink,
-    RecordingRawOutputSink,
+    write_raw_output_frame, CountingRawOutputSink, RawFrameWriteError, RawOutputError,
+    RawOutputSink, RecordingRawOutputSink,
 };
