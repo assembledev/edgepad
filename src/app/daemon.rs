@@ -16,7 +16,7 @@ use edgepad::proxy::{
 
 use super::cli::DaemonArgs;
 use super::presentation::{edge_widths_label, print_action_summary, print_proxy_summary};
-use super::profile::{load_daemon_config, validate_daemon_config, DaemonConfigOverrides};
+use super::profile::{load_daemon_config, DaemonConfigOverrides};
 
 mod signals;
 use signals::install_daemon_signal_handlers;
@@ -134,8 +134,8 @@ impl DaemonRuntimeHandler {
     }
 
     fn reload_config(&mut self) -> Option<ProxyRecognitionConfig> {
-        let candidate = match self.load_reload_candidate() {
-            Ok(candidate) => candidate,
+        let candidate = match load_daemon_config(Some(&self.config_path), &self.overrides) {
+            Ok((_, candidate)) => candidate,
             Err(err) => {
                 eprintln!("edgepad daemon: reload rejected: {err}; keeping previous configuration");
                 return None;
@@ -179,13 +179,6 @@ impl DaemonRuntimeHandler {
             self.active_config.sliders.len()
         );
         Some(recognition)
-    }
-
-    fn load_reload_candidate(&self) -> Result<EdgepadConfig, String> {
-        let mut candidate = load_daemon_config(&self.config_path)?;
-        self.overrides.apply(&mut candidate);
-        validate_daemon_config(&candidate, &self.config_path)?;
-        Ok(candidate)
     }
 
     fn shutdown(self) -> ActionDispatcherStats {

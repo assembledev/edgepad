@@ -8,6 +8,10 @@ use crate::core::{EdgeWidths, EngineOptions, GestureDirection, SliderSpec, Zone,
 use super::{EdgeWidthOverrides, EdgepadConfig};
 
 impl EdgepadConfig {
+    pub fn has_bindings(&self) -> bool {
+        !self.gestures.is_empty() || !self.sliders.is_empty()
+    }
+
     pub fn active_edge_widths(&self) -> EdgeWidths {
         let configured = self.configured_edge_widths();
         EdgeWidths {

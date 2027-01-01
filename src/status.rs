@@ -1,10 +1,9 @@
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use evdev::Device;
 
 use crate::config::{
-    default_edgepad_config_path, load_edgepad_config, resolve_auto_touchpad, DeviceConfig,
+    inspect_config_path, load_edgepad_config, resolve_auto_touchpad, DeviceConfig,
     DeviceResolveError, EdgepadConfig,
 };
 use crate::core::{GestureDirection, SliderAxis, Zone};
@@ -153,25 +152,8 @@ pub fn run_status(config: &StatusConfig) -> StatusReport {
 }
 
 fn load_status_config(config: &StatusConfig) -> Result<(PathBuf, EdgepadConfig), String> {
-    let config_path = match &config.config_path {
-        Some(path) => path.clone(),
-        None => default_edgepad_config_path()?,
-    };
-
-    match fs::metadata(&config_path) {
-        Ok(metadata) if metadata.is_file() => {}
-        Ok(_) => return Err(format!("not a file: {}", config_path.display())),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            return Err(format!("not found: {}", config_path.display()));
-        }
-        Err(err) => {
-            return Err(format!(
-                "failed to inspect {}: {err}",
-                config_path.display()
-            ))
-        }
-    }
-
+    let config_path =
+        inspect_config_path(config.config_path.as_deref()).map_err(|err| err.to_string())?;
     let mut edgepad_config = load_edgepad_config(&config_path)?;
     if let Some(device) = &config.device_override {
         edgepad_config.device = device.clone();
@@ -272,7 +254,7 @@ fn distance_label(fraction: f32, length: Option<f64>) -> String {
 }
 
 fn zones_status_line(config: &EdgepadConfig, size: PhysicalSize) -> StatusLine {
-    if config.gestures.is_empty() && config.sliders.is_empty() {
+    if !config.has_bindings() {
         return StatusLine::fail(StatusSubject::Zones, "none configured");
     }
     let widths = config.active_edge_widths();
@@ -322,7 +304,7 @@ fn zones_status_line(config: &EdgepadConfig, size: PhysicalSize) -> StatusLine {
 }
 
 fn bindings_status_line(config: &EdgepadConfig) -> StatusLine {
-    if config.gestures.is_empty() && config.sliders.is_empty() {
+    if !config.has_bindings() {
         return StatusLine::fail(StatusSubject::Bindings, "none configured");
     }
     let mut taps = 0;
