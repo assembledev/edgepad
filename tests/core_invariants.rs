@@ -928,6 +928,7 @@ fn new_frame_coordinates_override_retained_slot_position_before_ownership() {
     assert_eq!(center_down.gestures[0].direction, GestureDirection::Tap);
     assert!(center_down.passthrough.contains(&Event::tracking_id(105)));
     assert!(center_down.passthrough.contains(&Event::x(500)));
+    assert!(center_down.passthrough.contains(&Event::y(300)));
 }
 
 #[test]

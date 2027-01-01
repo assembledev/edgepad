@@ -103,10 +103,18 @@ impl Engine {
                 .as_mut()
                 .expect("contact is being classified")
                 .ownership = Ownership::Passthrough;
-            let held_events = std::mem::take(&mut state.held_events);
+            let mut held_events = std::mem::take(&mut state.held_events);
             let tool_type = state.memory.tool_type;
             if !rejected {
                 self.flush_pending_tap(output);
+            }
+            // A hidden gesture may have changed the physical slot's position
+            // without updating the virtual one. Fill in axes Linux omitted.
+            if !held_events.iter().any(|event| matches!(event, Event::X(_))) {
+                held_events.push(Event::x(start_x));
+            }
+            if !held_events.iter().any(|event| matches!(event, Event::Y(_))) {
+                held_events.push(Event::y(start_y));
             }
             for event in held_events {
                 self.push_passthrough_event_for_slot(slot, event, output);

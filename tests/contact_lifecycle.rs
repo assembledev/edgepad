@@ -74,7 +74,11 @@ fn incomplete_contact_discards_held_input_on_lift() {
 
     let frame = [Event::tracking_id(11), Event::y(300)];
     let down = engine.process_frame(&frame).unwrap();
-    assert_eq!(down.passthrough, [Event::slot(3), frame[0], frame[1]]);
+    // The slot retains X, but the incomplete contact's tracking ID is gone.
+    assert_eq!(
+        down.passthrough,
+        [Event::slot(3), frame[0], frame[1], Event::x(500)]
+    );
 }
 
 #[test]
