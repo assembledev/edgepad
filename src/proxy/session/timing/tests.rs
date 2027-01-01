@@ -205,16 +205,18 @@ fn until_stopped_drains_after_stop_token_when_touch_is_active() {
 
 #[test]
 fn until_stopped_idle_poll_wakes_stopped_idle_loop() {
-    let stop = StopToken::new();
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
     let limit = ProxyRunLimit::UntilStopped {
-        stop: stop.clone(),
+        stop: StopToken::from_static(&STOP_REQUESTED),
         idle_drain_timeout: Duration::from_millis(250),
     };
     let mut stopper = ProxyLoopStopper::new(&limit);
 
     assert_eq!(stopper.poll_timeout(), Some(STOP_POLL_INTERVAL));
     assert!(!stopper.observe_idle_poll(false));
-    stop.stop();
+    STOP_REQUESTED.store(true, Ordering::SeqCst);
 
     assert!(stopper.observe_idle_poll(false));
 }

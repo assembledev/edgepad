@@ -7,7 +7,7 @@ use crate::core::{Capabilities, ResyncContact, SlotSnapshot};
 use crate::device::{mt_slot_values, physical_touch_is_down, wait_for_raw_device_events};
 use crate::dump::capabilities_from_raw_device;
 use crate::raw::{
-    is_pointer_button_code, RawEvent, RawFrame, RawOutputSink, RecordingRawOutputSink,
+    is_pointer_button_code, CountingRawOutputSink, RawEvent, RawFrame, RawOutputSink,
     ABS_MT_POSITION_X, ABS_MT_POSITION_Y, ABS_MT_TOOL_TYPE, ABS_MT_TRACKING_ID,
 };
 use crate::uinput::{
@@ -33,7 +33,7 @@ where
     let buttonpad = device.properties().contains(PropType::BUTTONPAD);
     let initial_slot_snapshots =
         read_slot_snapshots(&device, capabilities, config.engine_options.palm_rejection)?;
-    let mut sink = RecordingRawOutputSink::default();
+    let mut sink = CountingRawOutputSink::default();
     let stats = run_proxy_loop(
         &mut device,
         SessionConfig {
@@ -49,6 +49,7 @@ where
         handler,
     )
     .map_err(ProxyError::Runtime)?;
+    debug_assert_eq!(stats.composed_events, sink.event_count);
 
     Ok(ProxyRunSummary {
         mode: ProxyMode::DryRun,

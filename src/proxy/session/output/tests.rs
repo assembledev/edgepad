@@ -4,7 +4,10 @@ use crate::core::{
 };
 use crate::proxy::test_support::{test_capabilities, RecordingGestureHandler};
 use crate::proxy::{GestureCountKey, ProxyRuntimeStats, SliderStepCountKey};
-use crate::raw::{RawEvent, RawFrame, RawOutputComposer, RecordingRawOutputSink, BTN_LEFT, EV_KEY};
+use crate::raw::{
+    CountingRawOutputSink, RawEvent, RawFrame, RawOutputComposer, RecordingRawOutputSink, BTN_LEFT,
+    EV_KEY,
+};
 mod history;
 
 #[test]
@@ -12,7 +15,7 @@ fn proxy_dry_run_frame_stats_match_raw_replay_output() {
     let capabilities = test_capabilities();
     let mut engine = Engine::new(capabilities, EdgeWidths::all(0.10));
     let mut composer = RawOutputComposer::new(capabilities);
-    let mut sink = RecordingRawOutputSink::default();
+    let mut sink = CountingRawOutputSink::default();
     let mut stats = ProxyRuntimeStats::default();
     let frame = RawFrame::new(vec![
         RawEvent::btn_touch(true),
@@ -40,9 +43,14 @@ fn proxy_dry_run_frame_stats_match_raw_replay_output() {
     assert_eq!(stats.empty_output_frames, 0);
     assert_eq!(stats.composed_frames, 1);
     assert_eq!(stats.composed_events, 8);
+    assert_eq!(sink.event_count, stats.composed_events);
     assert_eq!(stats.gestures.len(), 0);
     assert!(stats.gesture_counts.is_empty());
     assert!(!stats.resync_required);
+
+    finish_proxy_output(&mut composer, &mut sink, &mut stats).unwrap();
+    assert_eq!(sink.event_count, 11);
+    assert_eq!(sink.event_count, stats.composed_events);
 }
 
 #[test]

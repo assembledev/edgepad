@@ -3,8 +3,8 @@ use super::super::NoopGestureHandler;
 use super::super::{GestureHandler, ProxyRuntimeStats};
 use crate::core::{Engine, ResyncContact};
 use crate::raw::{
-    extract_core_events, route_raw_frame, route_recognition_deadline, route_resync_contacts,
-    RawEvent, RawFrame, RawOutputComposer, RawOutputSink, EV_KEY,
+    route_raw_frame_with_count, route_recognition_deadline, route_resync_contacts, RawEvent,
+    RawFrame, RawOutputComposer, RawOutputSink, EV_KEY,
 };
 use std::time::Duration;
 
@@ -57,10 +57,8 @@ where
     stats.raw_frames += 1;
     stats.raw_events += frame.events.len();
 
-    let recognizer_events = extract_core_events(frame).len();
-    stats.recognizer_events += recognizer_events;
-
-    let routed = route_raw_frame(engine, frame).map_err(|err| format!("proxy failed: {err:?}"))?;
+    let (routed, recognizer_events) = route_raw_frame_with_count(engine, frame)
+        .map_err(|err| format!("proxy failed: {err:?}"))?;
     process_proxy_routed_frame(recognizer_events, composer, sink, stats, routed, handler)
 }
 
@@ -86,9 +84,14 @@ where
         .copied()
         .map(|code| RawEvent::new(EV_KEY, code, 1))
         .collect();
-    let recognizer_events = routed.passthrough.len();
-    stats.recognizer_events += recognizer_events;
-    process_proxy_routed_frame(recognizer_events, composer, sink, stats, routed, handler)
+    process_proxy_routed_frame(
+        routed.passthrough.len(),
+        composer,
+        sink,
+        stats,
+        routed,
+        handler,
+    )
 }
 
 fn process_proxy_routed_frame<S, H>(
@@ -104,6 +107,7 @@ where
     S::Error: std::fmt::Debug,
     H: GestureHandler,
 {
+    stats.recognizer_events += recognizer_events;
     let passthrough_events = routed.passthrough.len();
     stats.recognizer_passthrough_events += passthrough_events;
     if passthrough_events > 0 {

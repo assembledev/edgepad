@@ -1,8 +1,7 @@
-use std::fs;
 use std::path::Path;
 
 use crate::config::{
-    default_edgepad_config_path, load_edgepad_config, DeviceConfig, EdgepadConfig,
+    inspect_config_path, load_edgepad_config, ConfigPathError, DeviceConfig, EdgepadConfig,
 };
 use crate::core::{EdgeWidths, Zone};
 
@@ -31,60 +30,28 @@ pub(super) fn check(
 }
 
 fn load_config(config_path: Option<&Path>, checks: &mut Vec<DoctorCheck>) -> Option<EdgepadConfig> {
-    let path = match config_path {
-        Some(path) => path.to_path_buf(),
-        None => match default_edgepad_config_path() {
-            Ok(path) => path,
-            Err(err) => {
-                checks.push(DoctorCheck::new(
-                    CheckStatus::Fail,
-                    DoctorSection::Config,
-                    "path",
-                    err,
-                ));
-                return None;
-            }
-        },
-    };
-
-    match fs::metadata(&path) {
-        Ok(metadata) if metadata.is_file() => checks.push(DoctorCheck::new(
-            CheckStatus::Ok,
-            DoctorSection::Config,
-            "path",
-            format!("{}", path.display()),
-        )),
-        Ok(_) => {
-            checks.push(DoctorCheck::new(
-                CheckStatus::Fail,
-                DoctorSection::Config,
-                "path",
-                format!("not a file: {}", path.display()),
-            ));
-            return None;
-        }
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            checks.push(DoctorCheck::new(
-                CheckStatus::Fail,
-                DoctorSection::Config,
-                "path",
-                format!(
-                    "not found: {}; pass --config <file> or create ~/.config/edgepad/edgepad.toml",
-                    path.display()
-                ),
-            ));
-            return None;
-        }
+    let path = match inspect_config_path(config_path) {
+        Ok(path) => path,
         Err(err) => {
+            let mut detail = err.to_string();
+            if matches!(err, ConfigPathError::NotFound(_)) {
+                detail.push_str("; pass --config <file> or create ~/.config/edgepad/edgepad.toml");
+            }
             checks.push(DoctorCheck::new(
                 CheckStatus::Fail,
                 DoctorSection::Config,
                 "path",
-                format!("failed to inspect {}: {err}", path.display()),
+                detail,
             ));
             return None;
         }
-    }
+    };
+    checks.push(DoctorCheck::new(
+        CheckStatus::Ok,
+        DoctorSection::Config,
+        "path",
+        path.display().to_string(),
+    ));
 
     match load_edgepad_config(&path) {
         Ok(edgepad_config) => {
@@ -118,7 +85,7 @@ fn load_config(config_path: Option<&Path>, checks: &mut Vec<DoctorCheck>) -> Opt
 }
 
 fn check_bindings(config: &EdgepadConfig, checks: &mut Vec<DoctorCheck>) {
-    if config.gestures.is_empty() && config.sliders.is_empty() {
+    if !config.has_bindings() {
         checks.push(DoctorCheck::new(
             CheckStatus::Fail,
             DoctorSection::Config,

@@ -2,11 +2,10 @@
 //! CLI overrides are reapplied to daemon reload candidates before validation;
 //! width overrides preserve which edges have bindings in a configured profile.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use edgepad::config::{
-    default_edgepad_config_path, load_edgepad_config, DeviceConfig, EdgepadConfig,
+    inspect_config_path, load_edgepad_config, ConfigPathError, DeviceConfig, EdgepadConfig,
 };
 use edgepad::core::{EdgeWidths, EngineOptions, SliderSpec};
 use edgepad::proxy::DEFAULT_EDGE_WIDTH;
@@ -106,21 +105,20 @@ impl DaemonConfigOverrides {
     }
 }
 
-pub(super) fn load_daemon_config(path: &Path) -> Result<EdgepadConfig, String> {
-    match fs::metadata(path) {
-        Ok(metadata) if !metadata.is_file() => {
-            Err(format!("daemon config path is not a file: {}", path.display()))
-        }
-        Ok(_) => load_edgepad_config(path),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Err(format!(
-            "daemon config not found: {}; pass --config <file> or create it from edgepad.toml.example",
+pub(super) fn load_daemon_config(
+    path: Option<&Path>,
+    overrides: &DaemonConfigOverrides,
+) -> Result<(PathBuf, EdgepadConfig), String> {
+    let path = profile_path(path, "daemon", "create it from edgepad.toml.example")?;
+    let mut config = load_edgepad_config(&path)?;
+    overrides.apply(&mut config);
+    if !config.has_bindings() {
+        return Err(format!(
+            "daemon config {} has no bindings; add at least one [[gestures]] or [[sliders]] entry",
             path.display()
-        )),
-        Err(err) => Err(format!(
-            "failed to inspect daemon config {}: {err}",
-            path.display()
-        )),
+        ));
     }
+    Ok((path, config))
 }
 
 pub(super) fn load_recognition_profile(
@@ -130,12 +128,13 @@ pub(super) fn load_recognition_profile(
         return Ok(RecognitionProfile::built_in_defaults());
     }
 
-    let path = match &profile_args.config_path {
-        Some(path) => path.clone(),
-        None => default_edgepad_config_path()?,
-    };
-    let config = load_recognition_config(&path)?;
-    if config.gestures.is_empty() && config.sliders.is_empty() {
+    let path = profile_path(
+        profile_args.config_path.as_deref(),
+        "recognition",
+        "--built-in-defaults",
+    )?;
+    let config = load_edgepad_config(&path)?;
+    if !config.has_bindings() {
         return Err(format!(
             "recognition config {} has no bindings; add at least one [[gestures]] or [[sliders]] entry, or pass --built-in-defaults",
             path.display()
@@ -145,36 +144,23 @@ pub(super) fn load_recognition_profile(
     Ok(RecognitionProfile::from_config(path, config))
 }
 
-fn load_recognition_config(path: &Path) -> Result<EdgepadConfig, String> {
-    match fs::metadata(path) {
-        Ok(metadata) if !metadata.is_file() => Err(format!(
-            "recognition config path is not a file: {}",
+fn profile_path(path: Option<&Path>, role: &str, missing_hint: &str) -> Result<PathBuf, String> {
+    inspect_config_path(path).map_err(|err| match err {
+        ConfigPathError::NoDefault(message) => message,
+        ConfigPathError::NotFound(path) => format!(
+            "{role} config not found: {}; pass --config <file> or {missing_hint}",
             path.display()
-        )),
-        Ok(_) => load_edgepad_config(path),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Err(format!(
-            "recognition config not found: {}; pass --config <file> or --built-in-defaults",
-            path.display()
-        )),
-        Err(err) => Err(format!(
-            "failed to inspect recognition config {}: {err}",
-            path.display()
-        )),
-    }
-}
-
-pub(super) fn validate_daemon_config(
-    config: &EdgepadConfig,
-    config_path: &Path,
-) -> Result<(), String> {
-    if config.gestures.is_empty() && config.sliders.is_empty() {
-        return Err(format!(
-            "daemon config {} has no bindings; add at least one [[gestures]] or [[sliders]] entry",
-            config_path.display()
-        ));
-    }
-
-    Ok(())
+        ),
+        ConfigPathError::NotFile(path) => {
+            format!("{role} config path is not a file: {}", path.display())
+        }
+        ConfigPathError::Inspect { path, source } => {
+            format!(
+                "failed to inspect {role} config {}: {source}",
+                path.display()
+            )
+        }
+    })
 }
 
 fn active_width_override(active_width: f32, override_width: f32) -> f32 {

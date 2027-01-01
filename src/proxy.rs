@@ -77,9 +77,19 @@ pub enum StopAfterFrameLimit {
     WhenIdle,
 }
 
-#[derive(Debug, Clone, Default)]
-pub struct StopToken {
-    stopped: Arc<AtomicBool>,
+#[derive(Debug, Clone)]
+pub struct StopToken(StopFlag);
+
+#[derive(Debug, Clone)]
+enum StopFlag {
+    Shared(Arc<AtomicBool>),
+    Static(&'static AtomicBool),
+}
+
+impl Default for StopToken {
+    fn default() -> Self {
+        Self(StopFlag::Shared(Arc::default()))
+    }
 }
 
 impl StopToken {
@@ -87,12 +97,24 @@ impl StopToken {
         Self::default()
     }
 
+    /// Observe a flag set directly by a signal handler.
+    pub fn from_static(flag: &'static AtomicBool) -> Self {
+        Self(StopFlag::Static(flag))
+    }
+
+    fn flag(&self) -> &AtomicBool {
+        match &self.0 {
+            StopFlag::Shared(flag) => flag,
+            StopFlag::Static(flag) => flag,
+        }
+    }
+
     pub fn stop(&self) {
-        self.stopped.store(true, Ordering::SeqCst);
+        self.flag().store(true, Ordering::SeqCst);
     }
 
     pub fn is_stopped(&self) -> bool {
-        self.stopped.load(Ordering::SeqCst)
+        self.flag().load(Ordering::SeqCst)
     }
 }
 

@@ -13,11 +13,12 @@ mod sink;
 pub use events::*;
 pub use output::RawOutputComposer;
 pub use parse::{parse_raw_dump_file, parse_raw_frames, RawDumpFile, RawParseError};
+pub(crate) use routing::route_raw_frame_with_count;
 pub use routing::{
     extract_core_events, route_raw_frame, route_recognition_deadline, route_resync_contacts,
     RoutedRawFrame,
 };
 pub use sink::{
-    write_raw_output_frame, RawFrameWriteError, RawOutputError, RawOutputSink,
-    RecordingRawOutputSink,
+    write_raw_output_frame, CountingRawOutputSink, RawFrameWriteError, RawOutputError,
+    RawOutputSink, RecordingRawOutputSink,
 };

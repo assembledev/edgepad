@@ -33,6 +33,14 @@ pub fn extract_core_events(frame: &RawFrame) -> Vec<Event> {
 }
 
 pub fn route_raw_frame(engine: &mut Engine, frame: &RawFrame) -> Result<RoutedRawFrame, SlotError> {
+    route_raw_frame_with_count(engine, frame).map(|(routed, _)| routed)
+}
+
+/// Return the number of events fed to the engine alongside the routed output.
+pub(crate) fn route_raw_frame_with_count(
+    engine: &mut Engine,
+    frame: &RawFrame,
+) -> Result<(RoutedRawFrame, usize), SlotError> {
     let physical_buttons = frame
         .events
         .iter()
@@ -63,13 +71,14 @@ pub fn route_raw_frame(engine: &mut Engine, frame: &RawFrame) -> Result<RoutedRa
     let passthrough = raw_passthrough_events(promoted_contacts);
 
     canceled_tap_gestures.extend(output.gestures);
-    Ok(RoutedRawFrame {
+    let routed = RoutedRawFrame {
         passthrough,
         physical_buttons,
         gestures: canceled_tap_gestures,
         slider_events: output.slider_events,
         resync_required: output.resync_required,
-    })
+    };
+    Ok((routed, core_events.len()))
 }
 
 pub fn route_recognition_deadline(engine: &mut Engine, timestamp: Duration) -> RoutedRawFrame {

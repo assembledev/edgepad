@@ -1,43 +1,22 @@
 use super::*;
-use crate::device::{DeviceKind, DeviceSummary};
+use crate::device::DeviceKind;
 
-fn summary(name: &str, kind: DeviceKind) -> DeviceSummary {
+fn touchpad(name: &str) -> DeviceSummary {
     DeviceSummary {
         path: PathBuf::from(name),
         name: name.to_string(),
         vendor: 1,
         product: 2,
-        kind,
+        kind: DeviceKind::Touchpad,
         slot_range: None,
         x_range: None,
         y_range: None,
     }
 }
 
-fn discovery(
-    summaries: Vec<DeviceSummary>,
-    unreadable_count: usize,
-) -> io::Result<DiscoveryReport> {
-    Ok(DiscoveryReport {
-        event_node_count: summaries.len() + unreadable_count,
-        summaries,
-        unreadable_count,
-    })
-}
-
 #[test]
-fn auto_selection_uses_the_only_touchpad_among_readable_devices() {
-    let (path, check) = auto_selection(
-        discovery(
-            vec![
-                summary("/input/event1", DeviceKind::Touchscreen),
-                summary("/input/event2", DeviceKind::Touchpad),
-                summary("/input/event3", DeviceKind::Other),
-            ],
-            1,
-        ),
-        Path::new("/input"),
-    );
+fn auto_selection_reports_the_selected_touchpad() {
+    let (path, check) = auto_selection(Ok(touchpad("/input/event2")));
     assert_eq!(path, Some(PathBuf::from("/input/event2")));
     assert_eq!(check.status, CheckStatus::Ok);
     assert!(check.detail.contains("/input/event2"));
@@ -45,16 +24,10 @@ fn auto_selection_uses_the_only_touchpad_among_readable_devices() {
 
 #[test]
 fn ambiguous_touchpads_are_reported_without_selecting_one() {
-    let (path, check) = auto_selection(
-        discovery(
-            vec![
-                summary("/input/event1", DeviceKind::Touchpad),
-                summary("/input/event2", DeviceKind::Touchpad),
-            ],
-            0,
-        ),
-        Path::new("/input"),
-    );
+    let (path, check) = auto_selection(Err(DeviceResolveError::AmbiguousTouchpads {
+        input_root: "/input".into(),
+        candidates: vec![touchpad("/input/event1"), touchpad("/input/event2")],
+    }));
     assert_eq!(path, None);
     assert_eq!(check.status, CheckStatus::Fail);
     assert!(check.detail.contains("/input/event1, /input/event2"));
@@ -62,22 +35,36 @@ fn ambiguous_touchpads_are_reported_without_selecting_one() {
 
 #[test]
 fn discovery_failures_distinguish_empty_unreadable_and_unsuitable_devices() {
-    for (report, detail) in [
-        (discovery(vec![], 0), "no event devices found"),
+    for (error, detail) in [
         (
-            discovery(vec![], 2),
+            DeviceResolveError::NoEventDevices {
+                input_root: "/input".into(),
+            },
+            "no event devices found",
+        ),
+        (
+            DeviceResolveError::NoReadableEventDevices {
+                input_root: "/input".into(),
+                event_node_count: 2,
+            },
             "2 event node(s) found under /input, but none were readable",
         ),
         (
-            discovery(vec![summary("/input/event1", DeviceKind::Other)], 0),
+            DeviceResolveError::NoTouchpadCandidates {
+                input_root: "/input".into(),
+                readable_count: 1,
+            },
             "no touchpad candidates among 1 readable",
         ),
         (
-            Err(io::Error::from(io::ErrorKind::PermissionDenied)),
+            DeviceResolveError::Discovery {
+                input_root: "/input".into(),
+                source: io::ErrorKind::PermissionDenied.into(),
+            },
             "failed to list /input",
         ),
     ] {
-        let (path, check) = auto_selection(report, Path::new("/input"));
+        let (path, check) = auto_selection(Err(error));
         assert_eq!(path, None);
         assert_eq!(check.status, CheckStatus::Fail);
         assert!(check.detail.contains(detail), "{}", check.detail);

@@ -7,9 +7,8 @@
 //! parse.rs lowers the TOML schema into the public model below; runtime.rs turns
 //! that model into recognizer settings. Device discovery belongs to device.rs.
 
-use std::env;
-use std::fs;
 use std::path::{Path, PathBuf};
+use std::{env, fmt, fs, io};
 
 mod bindings;
 mod device;
@@ -22,6 +21,7 @@ pub use bindings::{
     ActionConfig, CommandActionConfig, GestureActionConfig, GestureBindingConfig,
     SliderBindingConfig,
 };
+pub(crate) use device::resolve_auto_touchpad;
 pub use device::{DeviceConfig, DeviceResolveError};
 pub use validation::parse_edge_width;
 
@@ -70,6 +70,50 @@ impl Default for EdgepadConfig {
             gestures: Vec::new(),
             sliders: Vec::new(),
         }
+    }
+}
+
+#[derive(Debug)]
+pub enum ConfigPathError {
+    NoDefault(String),
+    NotFound(PathBuf),
+    NotFile(PathBuf),
+    Inspect { path: PathBuf, source: io::Error },
+}
+
+impl fmt::Display for ConfigPathError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoDefault(message) => f.write_str(message),
+            Self::NotFound(path) => write!(f, "not found: {}", path.display()),
+            Self::NotFile(path) => write!(f, "not a file: {}", path.display()),
+            Self::Inspect { path, source } => {
+                write!(f, "failed to inspect {}: {source}", path.display())
+            }
+        }
+    }
+}
+
+impl std::error::Error for ConfigPathError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Inspect { source, .. } => Some(source),
+            _ => None,
+        }
+    }
+}
+
+/// Check the selected file separately from parsing so doctor can report both stages.
+pub fn inspect_config_path(path: Option<&Path>) -> Result<PathBuf, ConfigPathError> {
+    let path = match path {
+        Some(path) => path.to_path_buf(),
+        None => default_edgepad_config_path().map_err(ConfigPathError::NoDefault)?,
+    };
+    match fs::metadata(&path) {
+        Ok(metadata) if metadata.is_file() => Ok(path),
+        Ok(_) => Err(ConfigPathError::NotFile(path)),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Err(ConfigPathError::NotFound(path)),
+        Err(source) => Err(ConfigPathError::Inspect { path, source }),
     }
 }
 

@@ -10,7 +10,7 @@ pub enum RawOutputError<E> {
     Sink(E),
 }
 
-/// Frame output boundary shared by the recording sink and uinput.
+/// Frame output boundary shared by diagnostics and uinput.
 /// `emit` receives frame contents; `sync` commits the frame. Callers do not emit
 /// `SYN_REPORT` themselves, since the live writer supplies it.
 pub trait RawOutputSink {
@@ -28,6 +28,25 @@ pub trait RawOutputSink {
             self.emit(event).map_err(RawFrameWriteError::Emit)?;
         }
         self.sync().map_err(RawFrameWriteError::Sync)
+    }
+}
+
+/// Exercise the output path without retaining the composed frames.
+#[derive(Debug, Default)]
+pub struct CountingRawOutputSink {
+    pub event_count: usize,
+}
+
+impl RawOutputSink for CountingRawOutputSink {
+    type Error = std::convert::Infallible;
+
+    fn emit(&mut self, _event: RawEvent) -> Result<(), Self::Error> {
+        self.event_count += 1;
+        Ok(())
+    }
+
+    fn sync(&mut self) -> Result<(), Self::Error> {
+        Ok(())
     }
 }
 

@@ -4,6 +4,7 @@ use crate::config::{
     DEFAULT_TAP_MIN_DURATION_MS,
 };
 use crate::core::GestureDirection;
+use std::fs;
 use std::path::PathBuf;
 
 #[test]
@@ -96,7 +97,11 @@ fn config_failures_keep_the_device_override_available_for_diagnostics() {
     fs::write(&invalid, "[broken").unwrap();
     let device = DeviceConfig::Path(dir.path().join("event0"));
 
-    for (path, failed_check) in [(&missing, "path"), (&invalid, "file")] {
+    for (path, failed_check) in [
+        (missing.as_path(), "path"),
+        (dir.path(), "path"),
+        (invalid.as_path(), "file"),
+    ] {
         let result = check(Some(path), Some(&device));
         assert!(result.loaded.is_none());
         assert_eq!(result.device, device);

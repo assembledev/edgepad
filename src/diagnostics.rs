@@ -1,5 +1,15 @@
 use std::process::Command;
 
+use crate::device::DeviceSummary;
+
+pub(crate) fn candidate_paths(candidates: &[DeviceSummary]) -> String {
+    candidates
+        .iter()
+        .map(|candidate| candidate.path.display().to_string())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CommandOutput {
     pub status_success: bool,

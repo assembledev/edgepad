@@ -16,7 +16,7 @@ pub(super) fn check(config: &EdgepadConfig) -> Vec<DoctorCheck> {
 }
 
 fn check_with_path(config: &EdgepadConfig, search_path: Option<&OsStr>) -> Vec<DoctorCheck> {
-    if config.gestures.is_empty() && config.sliders.is_empty() {
+    if !config.has_bindings() {
         return Vec::new();
     }
     let mut usages = command_usages(config)

@@ -5,14 +5,13 @@
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
-use edgepad::config::{default_edgepad_config_path, DeviceConfig, EdgepadConfig};
+use edgepad::config::{DeviceConfig, EdgepadConfig};
 use edgepad::doctor::DoctorConfig;
 use edgepad::proxy::ProxyMode;
 use edgepad::status::StatusConfig;
 
 use super::profile::{
-    load_daemon_config, validate_daemon_config, DaemonConfigOverrides, RecognitionProfileArgs,
-    CONFIG_PATH_HELP,
+    load_daemon_config, DaemonConfigOverrides, RecognitionProfileArgs, CONFIG_PATH_HELP,
 };
 
 #[derive(Debug, Parser)]
@@ -210,13 +209,8 @@ pub(super) struct DaemonArgs {
 
 impl DaemonOptions {
     pub(super) fn load(self) -> Result<DaemonArgs, String> {
-        let config_path = match self.config_path {
-            Some(path) => path,
-            None => default_edgepad_config_path()?,
-        };
-        let mut config = load_daemon_config(&config_path)?;
-        self.overrides.apply(&mut config);
-        validate_daemon_config(&config, &config_path)?;
+        let (config_path, config) =
+            load_daemon_config(self.config_path.as_deref(), &self.overrides)?;
         Ok(DaemonArgs {
             config,
             config_path,

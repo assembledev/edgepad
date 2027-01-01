@@ -86,7 +86,7 @@ fn matching_slider_step_action_is_queued_and_waited_by_worker_runner() {
 }
 
 #[test]
-fn unmatched_gesture_does_not_queue_action() {
+fn unmatched_gestures_and_slider_steps_are_counted_without_queueing_actions() {
     let (sender, receiver) = mpsc::channel();
     let mut dispatcher = ActionDispatcher::with_runner(
         vec![binding(
@@ -105,10 +105,13 @@ fn unmatched_gesture_does_not_queue_action() {
     .expect("dispatcher should start");
 
     dispatcher.dispatch_gesture(gesture(Zone::Right, GestureDirection::Down));
+    dispatcher.dispatch_slider_step(slider_step(Zone::Right, SliderDirection::Down));
     let stats = dispatcher.shutdown();
 
     assert!(receiver.try_recv().is_err());
     assert_eq!(stats.unmatched_gestures, 1);
+    assert_eq!(stats.unmatched_slider_steps, 1);
+    assert_eq!(stats.log_actions, 0);
     assert_eq!(stats.queued_commands, 0);
     assert_eq!(stats.started_commands, 0);
 }
