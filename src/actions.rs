@@ -122,10 +122,6 @@ impl ActionDispatcher {
             .find(|binding| binding.matches(&gesture))
         else {
             self.worker.stats.increment_unmatched_gestures();
-            eprintln!(
-                "edgepad action unmatched: {}",
-                ActionSource::Gesture(gesture)
-            );
             return;
         };
 
@@ -149,10 +145,6 @@ impl ActionDispatcher {
             .find(|slider| slider.zone == step.zone && slider.direction_is_valid(step.direction))
         else {
             self.worker.stats.increment_unmatched_slider_steps();
-            eprintln!(
-                "edgepad slider unmatched: {}",
-                ActionSource::SliderStep(step)
-            );
             return;
         };
 
