@@ -4,10 +4,6 @@
 
 use std::env;
 use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
-};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -27,7 +23,7 @@ use signals::install_daemon_signal_handlers;
 
 const DAEMON_IDLE_DRAIN_TIMEOUT: Duration = Duration::from_millis(1000);
 
-const DAEMON_SIGNAL_POLL_INTERVAL: Duration = Duration::from_millis(50);
+const STARTUP_STOP_POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 const DAEMON_STARTUP_RETRY_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -109,25 +105,6 @@ impl std::error::Error for DaemonStartupError {
     }
 }
 
-#[derive(Debug, Clone, Default)]
-struct ReloadToken {
-    requested: Arc<AtomicBool>,
-}
-
-impl ReloadToken {
-    fn new() -> Self {
-        Self::default()
-    }
-
-    fn request(&self) {
-        self.requested.store(true, Ordering::SeqCst);
-    }
-
-    fn take_requested(&self) -> bool {
-        self.requested.swap(false, Ordering::SeqCst)
-    }
-}
-
 // Bridges configuration, actions, and the live loop. The proxy requests a
 // reload only at an idle boundary; validate the whole candidate here before
 // changing either the action bindings or the recognizer settings.
@@ -136,11 +113,10 @@ struct DaemonRuntimeHandler {
     config_path: PathBuf,
     overrides: DaemonConfigOverrides,
     active_config: EdgepadConfig,
-    reload: ReloadToken,
 }
 
 impl DaemonRuntimeHandler {
-    fn new(args: &DaemonArgs, reload: ReloadToken) -> Result<Self, String> {
+    fn new(args: &DaemonArgs) -> Result<Self, String> {
         Ok(Self {
             dispatcher: ActionDispatcher::new_with_sliders(
                 args.config.gestures.clone(),
@@ -150,7 +126,6 @@ impl DaemonRuntimeHandler {
             config_path: args.config_path.clone(),
             overrides: args.overrides.clone(),
             active_config: args.config.clone(),
-            reload,
         })
     }
 
@@ -158,13 +133,8 @@ impl DaemonRuntimeHandler {
         &self.active_config
     }
 
-    fn apply_pending_reload(&mut self) -> Option<ProxyRecognitionConfig> {
-        if !self.reload.take_requested() {
-            return None;
-        }
-
-        let candidate = self.load_reload_candidate();
-        let candidate = match candidate {
+    fn reload_config(&mut self) -> Option<ProxyRecognitionConfig> {
+        let candidate = match self.load_reload_candidate() {
             Ok(candidate) => candidate,
             Err(err) => {
                 eprintln!("edgepad daemon: reload rejected: {err}; keeping previous configuration");
@@ -237,7 +207,11 @@ impl GestureHandler for DaemonRuntimeHandler {
     }
 
     fn take_recognition_config_reload(&mut self) -> Option<ProxyRecognitionConfig> {
-        self.apply_pending_reload()
+        if signals::take_reload_request() {
+            self.reload_config()
+        } else {
+            None
+        }
     }
 }
 
@@ -250,10 +224,8 @@ fn device_config_label(device: &DeviceConfig) -> String {
 
 pub(super) fn daemon(args: &DaemonArgs) -> Result<(), String> {
     let startup_retry_timeout = daemon_startup_retry_timeout()?;
-    let stop = StopToken::new();
-    let reload = ReloadToken::new();
-    install_daemon_signal_handlers(stop.clone(), reload.clone())?;
-    let mut runtime = DaemonRuntimeHandler::new(args, reload)?;
+    let stop = install_daemon_signal_handlers()?;
+    let mut runtime = DaemonRuntimeHandler::new(args)?;
     eprintln!("edgepad daemon: config={}", args.config_path.display());
     eprintln!("edgepad daemon: press Ctrl+C to stop; send SIGHUP to reload");
 
@@ -307,7 +279,7 @@ fn run_daemon_proxy_with_startup_retry(
             return Ok(None);
         }
 
-        let _ = runtime.apply_pending_reload();
+        let _ = runtime.take_recognition_config_reload();
         let config = runtime.active_config().clone();
 
         let run_result: Result<_, DaemonStartupError> = (|| {
@@ -391,7 +363,7 @@ fn wait_for_daemon_startup_retry(stop: &StopToken, delay: Duration) -> bool {
             return false;
         }
         let remaining = delay.saturating_sub(started_at.elapsed());
-        thread::sleep(DAEMON_SIGNAL_POLL_INTERVAL.min(remaining));
+        thread::sleep(STARTUP_STOP_POLL_INTERVAL.min(remaining));
     }
     !stop.is_stopped()
 }

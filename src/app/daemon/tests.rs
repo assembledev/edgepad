@@ -1,7 +1,7 @@
 use super::*;
 use edgepad::core::Zone;
 use std::fs;
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 static TEST_PATH_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -65,14 +65,9 @@ fn daemon_reload_applies_valid_config_and_preserves_cli_overrides() {
         input_root: PathBuf::from("/dev/input"),
         overrides,
     };
-    let reload = ReloadToken::new();
-    let mut runtime =
-        DaemonRuntimeHandler::new(&args, reload.clone()).expect("runtime should start");
+    let mut runtime = DaemonRuntimeHandler::new(&args).expect("runtime should start");
 
-    reload.request();
-    let recognition = runtime
-        .apply_pending_reload()
-        .expect("valid reload should apply");
+    let recognition = runtime.reload_config().expect("valid reload should apply");
 
     assert_eq!(runtime.active_config().device, device_override);
     assert_eq!(runtime.active_config().edge_width, 0.15);
@@ -103,13 +98,9 @@ fn daemon_reload_rejects_invalid_config_without_changing_active_config() {
         input_root: PathBuf::from("/dev/input"),
         overrides: DaemonConfigOverrides::default(),
     };
-    let reload = ReloadToken::new();
-    let mut runtime =
-        DaemonRuntimeHandler::new(&args, reload.clone()).expect("runtime should start");
+    let mut runtime = DaemonRuntimeHandler::new(&args).expect("runtime should start");
 
-    reload.request();
-
-    assert!(runtime.apply_pending_reload().is_none());
+    assert!(runtime.reload_config().is_none());
     assert_eq!(runtime.active_config(), &initial);
     runtime.shutdown();
     fs::remove_file(config_path).expect("test config should be removed");
@@ -145,10 +136,8 @@ fn daemon_reload_rejects_palm_rejection_change_as_restart_only() {
         input_root: PathBuf::from("/dev/input"),
         overrides: DaemonConfigOverrides::default(),
     };
-    let reload = ReloadToken::new();
-    let mut runtime = DaemonRuntimeHandler::new(&args, reload.clone()).unwrap();
-    reload.request();
-    assert!(runtime.apply_pending_reload().is_none());
+    let mut runtime = DaemonRuntimeHandler::new(&args).unwrap();
+    assert!(runtime.reload_config().is_none());
     assert_eq!(runtime.active_config(), &initial);
     runtime.shutdown();
     fs::remove_file(config_path).unwrap();
@@ -185,13 +174,9 @@ fn daemon_reload_rejects_device_change_as_restart_only() {
         input_root: PathBuf::from("/dev/input"),
         overrides: DaemonConfigOverrides::default(),
     };
-    let reload = ReloadToken::new();
-    let mut runtime =
-        DaemonRuntimeHandler::new(&args, reload.clone()).expect("runtime should start");
+    let mut runtime = DaemonRuntimeHandler::new(&args).expect("runtime should start");
 
-    reload.request();
-
-    assert!(runtime.apply_pending_reload().is_none());
+    assert!(runtime.reload_config().is_none());
     assert_eq!(runtime.active_config(), &initial);
     runtime.shutdown();
     fs::remove_file(config_path).expect("test config should be removed");
